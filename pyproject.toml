@@ -1,0 +1,102 @@
+[project]
+name = "mainframe-gateway"
+version = "0.1.0"
+description = "Vendor-neutral TN3270/TN3270E gateway exposing authenticated, authorized terminal automation over REST"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "sumansinghs71", email = "sumansinghs71@gmail.com" }]
+keywords = ["tn3270", "3270", "mainframe", "terminal", "automation", "gateway"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Framework :: FastAPI",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: System :: Emulators",
+]
+
+dependencies = [
+  "fastapi>=0.115,<1.0",
+  "pydantic>=2.9,<3.0",
+  "pydantic-settings>=2.5,<3.0",
+  "uvicorn[standard]>=0.32,<1.0",
+  "tnz==0.6.8",
+  "pyjwt[crypto]>=2.9,<3.0",
+  "httpx>=0.27,<1.0",
+  "prometheus-client>=0.21,<1.0",
+  "structlog>=24.4,<26.0",
+]
+
+[project.optional-dependencies]
+postgres = ["asyncpg>=0.30,<1.0"]
+redis = ["redis>=5.1,<7.0"]
+otel = [
+  "opentelemetry-api>=1.27",
+  "opentelemetry-sdk>=1.27",
+  "opentelemetry-instrumentation-fastapi>=0.48b0",
+]
+
+[project.scripts]
+mainframe-gateway = "mainframe_gateway.__main__:main"
+mainframe-gateway-worker = "mainframe_gateway.workers.entrypoint:main"
+
+[project.urls]
+Homepage = "https://github.com/sumansinghs71/mainframe"
+Source = "https://github.com/sumansinghs71/mainframe"
+Issues = "https://github.com/sumansinghs71/mainframe/issues"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3,<9.0",
+  "pytest-asyncio>=0.24,<1.0",
+  "pytest-timeout>=2.3,<3.0",
+  "mypy>=1.13,<2.0",
+  "ruff>=0.8,<1.0",
+  "hypothesis>=6.115,<7.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mainframe_gateway"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src", "tests", "lab"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF", "S", "T20", "PTH"]
+ignore = [
+  "S104",  # binding 0.0.0.0 is a deployment decision, documented in deploy/
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106", "S311", "T201"]
+"lab/**" = ["S101", "S104", "S105", "S106", "T201"]
+"scripts/**" = ["T201", "S603", "S607"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/mainframe_gateway"]
+strict = true
+warn_unreachable = true
+# tnz ships no type information; it is wrapped by exactly one module.
+[[tool.mypy.overrides]]
+module = ["tnz.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+timeout = 120
+markers = [
+  "integration: requires a real TN3270 host (Hercules/MVS). Never auto-skipped silently.",
+  "protocol: requires lab/protocol-server, a real socket but not a real host.",
+  "slow: takes more than a few seconds.",
+]
+filterwarnings = ["error::DeprecationWarning:mainframe_gateway.*"]

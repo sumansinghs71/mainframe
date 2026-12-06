@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local configuration and secrets. Never committed.
+.env
+.env.*
+!.env.example
+lab/hercules/images/
+lab/hercules/.state/
+
+# Test and verification output. The report itself IS committed; its scratch is not.
+.verification-scratch/

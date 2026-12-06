@@ -1,0 +1,742 @@
+"""Terminal adapter over IBM TNZ 0.6.8.
+
+Written against the installed package, not its documentation. Every
+non-obvious decision below has a reason that came from reading
+``tnz/tnz.py``, and the reasons are recorded in ``docs/tn3270/TNZ_API.md``
+so that a TNZ upgrade has something to check against.
+
+The four that matter most:
+
+1. ``Tnz.connect()`` does not connect. It creates an asyncio task and
+   returns. There is no return code and no exception for "connection
+   refused" at that point. Connection readiness is therefore a bounded wait
+   on an observable, and the observable is ``getpeername()``/``seslost``.
+
+2. ``Tnz.wait()`` returns ``None`` when host data arrived, ``False`` on
+   timeout and ``True`` when the session was lost. A truthiness test on that
+   reads "lost" as "fine", so this module never writes ``if tns.wait(...)``.
+
+3. The keyboard lock is two flags, ``pwait`` and ``system_lock_wait``, and
+   both must be clear. ``key_aid()`` raises ``TnzError`` when either is set,
+   but ``key_data()`` does not check at all -- typing into a locked terminal
+   silently edits the local buffer and transmits nothing. So this module
+   checks the lock itself before every input.
+
+4. Geometry and code page must be set before ``connect()``, and must be set
+   explicitly. Left alone, ``Tnz`` derives its alternate screen size from
+   ``os.get_terminal_size()`` and switches its code page to ``cp310`` when the
+   locale looks like UTF-8 -- so the same request would produce different
+   EBCDIC translation in a container than on a developer's terminal.
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import time
+from typing import TYPE_CHECKING, Any, Final
+
+from mainframe_gateway.models.keys import SUBMITTING_KEYS, TerminalKey
+from mainframe_gateway.models.screens import (
+    ConnectionState,
+    FieldAttributes,
+    Geometry,
+    KeyboardState,
+    TerminalProperties,
+)
+from mainframe_gateway.terminal.adapters.base import (
+    AmbiguousTransmission,
+    ConnectionFailed,
+    ConnectionLost,
+    ConnectionSpec,
+    ConnectionStatus,
+    DeviceTypeRejected,
+    EncodingFailed,
+    GeometryUnsupported,
+    KeyboardLocked,
+    RawScreen,
+    TerminalAdapterError,
+    TlsRequirement,
+    WaitOutcome,
+    WaitResult,
+)
+
+if TYPE_CHECKING:  # pragma: no cover - import for typing only
+    from tnz.tnz import Tnz
+
+
+#: Device types this adapter will request, with the geometry each implies.
+#: A type is listed here only because TNZ will put the string on the wire and
+#: this adapter knows what geometry to configure for it. Whether a given host
+#: accepts one is a separate fact, discovered during negotiation and reported
+#: by :meth:`TnzTerminalAdapter.get_terminal_properties`.
+DEVICE_GEOMETRY: Final[dict[str, tuple[int, int]]] = {
+    "IBM-3278-2": (24, 80),
+    "IBM-3278-2-E": (24, 80),
+    "IBM-3278-3": (32, 80),
+    "IBM-3278-3-E": (32, 80),
+    "IBM-3278-4": (43, 80),
+    "IBM-3278-4-E": (43, 80),
+    "IBM-3278-5": (27, 132),
+    "IBM-3278-5-E": (27, 132),
+    "IBM-3279-2": (24, 80),
+    "IBM-3279-2-E": (24, 80),
+    "IBM-3279-3": (32, 80),
+    "IBM-3279-3-E": (32, 80),
+    "IBM-3279-4": (43, 80),
+    "IBM-3279-4-E": (43, 80),
+    "IBM-3279-5": (27, 132),
+    "IBM-3279-5-E": (27, 132),
+}
+
+#: The largest buffer this deployment will work with, as a guard against a
+#: negotiated geometry producing arithmetic nobody tested. 3270 buffer
+#: addresses are 14-bit, so 16383 is the protocol's own ceiling.
+MAX_BUFFER_CELLS: Final[int] = 16_383
+
+#: ``getpeername()`` returns this sentinel pair when there is no transport.
+#: Reading the private ``_transport`` would be the alternative; the sentinel
+#: is public and stable across the 0.6 line.
+_NO_PEER: Final[tuple[str, str]] = ("?", "?")
+
+_LOCAL_KEY_METHODS: Final[dict[TerminalKey, str]] = {
+    TerminalKey.TAB: "key_tab",
+    TerminalKey.BACKTAB: "key_backtab",
+    TerminalKey.HOME: "key_home",
+    TerminalKey.NEWLINE: "key_newline",
+    TerminalKey.ERASE_EOF: "key_eraseeof",
+    TerminalKey.ERASE_INPUT: "key_eraseinput",
+    TerminalKey.CURSOR_UP: "key_curup",
+    TerminalKey.CURSOR_DOWN: "key_curdown",
+    TerminalKey.CURSOR_LEFT: "key_curleft",
+    TerminalKey.CURSOR_RIGHT: "key_curright",
+}
+
+_AID_KEY_METHODS: Final[dict[TerminalKey, str]] = {
+    TerminalKey.ENTER: "enter",
+    TerminalKey.CLEAR: "clear",
+    TerminalKey.ATTN: "attn",
+    TerminalKey.PA1: "pa1",
+    TerminalKey.PA2: "pa2",
+    TerminalKey.PA3: "pa3",
+    **{TerminalKey(f"PF{n}"): f"pf{n}" for n in range(1, 25)},
+}
+
+
+def _monotonic_deadline(timeout_ms: int) -> float:
+    """A deadline on the monotonic clock.
+
+    Wall-clock arithmetic for timeouts means an NTP step can make a wait
+    return early or hang; every deadline in this module is monotonic.
+    """
+    return time.monotonic() + timeout_ms / 1000.0
+
+
+class TnzTerminalAdapter:
+    """One TN3270/TN3270E connection, owned by one worker process."""
+
+    def __init__(self, *, poll_interval_ms: int = 50) -> None:
+        self._tnz: Tnz | None = None
+        self._spec: ConnectionSpec | None = None
+        self._poll_interval = max(poll_interval_ms, 10) / 1000.0
+        self._requested_device_type: str = ""
+        self._lost_reason: str | None = None
+
+    # ------------------------------------------------------------------ setup
+
+    @property
+    def supported_device_types(self) -> tuple[str, ...]:
+        return tuple(sorted(DEVICE_GEOMETRY))
+
+    @staticmethod
+    def geometry_for(device_type: str) -> Geometry:
+        """Geometry implied by a device type, or a raise.
+
+        A device type this adapter does not know is refused here rather than
+        passed through with a guessed 24x80, which would corrupt every
+        coordinate operation on a wider screen.
+        """
+        try:
+            rows, columns = DEVICE_GEOMETRY[device_type.upper()]
+        except KeyError as exc:
+            raise TerminalAdapterError(
+                f"device type {device_type!r} is not one this adapter supports; "
+                f"supported: {', '.join(sorted(DEVICE_GEOMETRY))}"
+            ) from exc
+        return Geometry(rows=rows, columns=columns)
+
+    # ------------------------------------------------------------- connection
+
+    def connect(self, spec: ConnectionSpec, *, timeout_ms: int) -> ConnectionStatus:
+        """Open the connection and wait, bounded, for it to be real.
+
+        Order matters. Terminal type, TN3270E, LU name, geometry and code page
+        are all applied to the object *before* ``connect()``, because TNZ sends
+        the terminal type during negotiation and negotiation begins as soon as
+        the task runs. The higher-level ATI API applies them afterwards, which
+        is one of the reasons this adapter does not use it.
+        """
+        if self._tnz is not None:
+            raise TerminalAdapterError("adapter already holds a connection")
+
+        from tnz.tnz import Tnz, TnzError  # imported late: one import site
+
+        _ensure_event_loop()
+
+        if spec.geometry.buffer_size > MAX_BUFFER_CELLS:
+            raise GeometryUnsupported(
+                f"{spec.geometry.rows}x{spec.geometry.columns} is "
+                f"{spec.geometry.buffer_size} cells, past the 14-bit 3270 "
+                f"addressing limit of {MAX_BUFFER_CELLS}"
+            )
+
+        tns = Tnz(name=f"mfg-{id(self):x}")
+        self._requested_device_type = spec.device_type
+
+        tns.terminal_type = spec.device_type
+        tns.use_tn3270e = spec.use_tn3270e
+        if spec.lu_name:
+            tns.lu_name = spec.lu_name
+
+        # Pin geometry. Both the default and the alternate size are set, so
+        # nothing is inherited from os.get_terminal_size().
+        tns.dmaxrow, tns.dmaxcol = 24, 80
+        tns.amaxrow, tns.amaxcol = spec.geometry.rows, spec.geometry.columns
+
+        # Pin the code page. Setting this raises LookupError for an unknown
+        # codec, which is the right moment to find out.
+        try:
+            tns.encoding = spec.code_page
+        except (LookupError, ValueError) as exc:
+            raise EncodingFailed(f"code page {spec.code_page!r} is unusable: {exc}") from exc
+
+        # TNZ would otherwise claim colour capability from a tty, and may try
+        # to build a curses view. Neither belongs in a server process.
+        tns.capable_color = False
+
+        secure, verifycert = _tls_arguments(spec.tls)
+        self._tnz = tns
+        self._spec = spec
+        self._lost_reason = None
+
+        try:
+            # Always explicit. The library's own defaults would reach for port
+            # 992 and TLS when secure is left unset, and in one path disable
+            # certificate verification while doing so.
+            tns.connect(
+                spec.address,
+                spec.port,
+                secure=secure,
+                verifycert=verifycert,
+            )
+        except TnzError as exc:
+            self._tnz = None
+            raise ConnectionFailed(f"connect rejected immediately: {exc}") from exc
+
+        return self._await_connected(timeout_ms=timeout_ms)
+
+    def _await_connected(self, *, timeout_ms: int) -> ConnectionStatus:
+        """Bounded wait for a socket that actually exists.
+
+        ``connect()`` returned before anything happened, so the only honest
+        way to report a connection is to watch an observable until a deadline.
+        A refused connection shows up here as ``seslost``, and a DEVICE-TYPE
+        REJECT shows up as a ``TnzError`` raised out of ``wait()``.
+        """
+        from tnz.tnz import TnzError
+
+        tns = self._require_tnz()
+        deadline = _monotonic_deadline(timeout_ms)
+
+        while True:
+            if tns.seslost:
+                reason = _lost_reason(tns.seslost)
+                self._lost_reason = reason
+                raise ConnectionFailed(f"connection failed: {reason}")
+
+            if tns.getpeername() != _NO_PEER:
+                break
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._abandon()
+                raise ConnectionFailed(
+                    f"no connection to {self._describe_target()} within {timeout_ms} ms"
+                )
+            try:
+                tns.wait(timeout=min(self._poll_interval, remaining))
+            except TnzError as exc:
+                self._abandon()
+                if "DEVICE-TYPE" in str(exc):
+                    raise DeviceTypeRejected(
+                        f"host refused device type {self._requested_device_type!r}: {exc}"
+                    ) from exc
+                raise ConnectionFailed(f"negotiation failed: {exc}") from exc
+
+        self._validate_negotiated_geometry()
+        return self.get_connection_state()
+
+    def _validate_negotiated_geometry(self) -> None:
+        """Check the geometry the terminal ended up with before trusting it."""
+        tns = self._require_tnz()
+        rows, cols = int(tns.maxrow), int(tns.maxcol)
+        if rows < 1 or cols < 1 or rows * cols > MAX_BUFFER_CELLS:
+            raise GeometryUnsupported(
+                f"negotiated geometry {rows}x{cols} is not usable; refusing to run "
+                "coordinate arithmetic against it"
+            )
+        if rows * cols != len(tns.plane_dc):
+            raise GeometryUnsupported(
+                f"negotiated geometry {rows}x{cols} does not match the "
+                f"{len(tns.plane_dc)}-cell character buffer; the terminal is "
+                "in a state this adapter will not read from"
+            )
+
+    def disconnect(self) -> None:
+        """Close the connection. Always safe to call, never raises."""
+        tns = self._tnz
+        self._tnz = None
+        self._spec = None
+        if tns is None:
+            return
+        try:
+            tns.shutdown()
+        except Exception:  # noqa: BLE001 - cleanup must not mask the real error
+            try:
+                tns.close()
+            except Exception:  # noqa: BLE001, S110 - nothing further to try
+                pass
+
+    def _abandon(self) -> None:
+        """Release the connection after a failed setup, keeping the error."""
+        tns = self._tnz
+        self._tnz = None
+        self._spec = None
+        if tns is not None:
+            try:
+                tns.shutdown()
+            except Exception:  # noqa: BLE001, S110
+                pass
+
+    def get_connection_state(self) -> ConnectionStatus:
+        tns = self._tnz
+        if tns is None:
+            return ConnectionStatus(
+                state=ConnectionState.DISCONNECTED, lost_reason=self._lost_reason
+            )
+        if tns.seslost:
+            self._lost_reason = _lost_reason(tns.seslost)
+            return ConnectionStatus(state=ConnectionState.LOST, lost_reason=self._lost_reason)
+
+        peer = tns.getpeername()
+        if peer == _NO_PEER:
+            return ConnectionStatus(state=ConnectionState.CONNECTING)
+
+        return ConnectionStatus(
+            state=ConnectionState.CONNECTED,
+            secure=bool(tns.secure),
+            certificate_verified=bool(tns.cert_verified),
+            hostname_verified=bool(tns.host_verified),
+            peer=(str(peer[0]), str(peer[1])),
+        )
+
+    def get_terminal_properties(self) -> TerminalProperties:
+        """What was negotiated, next to what was asked for.
+
+        ``tn3270e`` is read from the connection, not from the request: asking
+        for a ``-E`` device type and getting plain TN3270 is a normal outcome
+        and the caller has to be able to see it.
+        """
+        tns = self._require_tnz()
+        spec = self._spec
+        assert spec is not None  # noqa: S101 - set together with _tnz
+        status = self.get_connection_state()
+        return TerminalProperties(
+            device_type=str(tns.terminal_type),
+            requested_device_type=self._requested_device_type,
+            tn3270e=bool(tns.tn3270e),
+            geometry=Geometry(rows=int(tns.maxrow), columns=int(tns.maxcol)),
+            alternate_geometry=Geometry(rows=int(tns.amaxrow), columns=int(tns.amaxcol)),
+            code_page=str(tns.encoding),
+            secure=status.secure,
+            certificate_verified=status.certificate_verified,
+            hostname_verified=status.hostname_verified,
+            lu_name=spec.lu_name,
+        )
+
+    # ----------------------------------------------------------------- reading
+
+    def read_screen(
+        self, *, include_fields: bool = False, include_rendering: bool = False
+    ) -> RawScreen:
+        """Read the whole buffer, untrimmed.
+
+        ``scrstr(0, 0, rstrip=False)`` is the untrimmed form. The default,
+        ``scrstr()``, right-trims every row and joins with newlines, which is
+        unusable for coordinate arithmetic; passing ``rstrip=False``
+        explicitly is what keeps the buffer a flat fixed-width string.
+
+        A read never substitutes an empty screen for a failure. If the session
+        is lost, this raises.
+        """
+        tns = self._require_tnz()
+        if tns.seslost:
+            self._lost_reason = _lost_reason(tns.seslost)
+            raise ConnectionLost(f"cannot read screen: {self._lost_reason}")
+
+        geometry = Geometry(rows=int(tns.maxrow), columns=int(tns.maxcol))
+        buffer = str(tns.scrstr(0, 0, rstrip=False))
+        if len(buffer) != geometry.buffer_size:
+            raise TerminalAdapterError(
+                f"terminal returned {len(buffer)} characters for a "
+                f"{geometry.rows}x{geometry.columns} screen; refusing to pad or truncate"
+            )
+
+        screen = RawScreen(
+            buffer=buffer,
+            geometry=geometry,
+            cursor_address=int(tns.curadd),
+            keyboard=self._keyboard_state(),
+            connection=ConnectionState.CONNECTED,
+            captured_at=_dt.datetime.now(_dt.UTC),
+        )
+        if include_fields:
+            screen.fields = self._read_fields(geometry)
+        if include_rendering:
+            screen.rendering = self._read_rendering(geometry)
+        return screen
+
+    def read_fields(self, *, editable_only: bool = False) -> list[FieldAttributes]:
+        tns = self._require_tnz()
+        geometry = Geometry(rows=int(tns.maxrow), columns=int(tns.maxcol))
+        fields = self._read_fields(geometry)
+        if editable_only:
+            return [f for f in fields if not f.protected]
+        return fields
+
+    def _read_fields(self, geometry: Geometry) -> list[FieldAttributes]:
+        """Walk the field attribute plane.
+
+        ``Tnz.fields()`` yields ``(address, attribute)`` where ``address`` is
+        the address *of the attribute byte*. The data starts one cell later,
+        which is why every row/column below is computed from ``address + 1``.
+        """
+        tns = self._require_tnz()
+        raw: list[tuple[int, int]] = [
+            (int(addr), int(attr)) for addr, attr in tns.fields()
+        ]
+        if not raw:
+            return []
+
+        size = geometry.buffer_size
+        out: list[FieldAttributes] = []
+        for index, (addr, attr) in enumerate(raw):
+            data_start = (addr + 1) % size
+            next_addr = raw[(index + 1) % len(raw)][0]
+            length = (next_addr - data_start) % size
+            if len(raw) == 1:
+                length = size - 1
+            row, column = geometry.position(data_start)
+            out.append(
+                FieldAttributes(
+                    row=row,
+                    column=column,
+                    length=length,
+                    protected=bool(tns.is_protected_attr(attr)),
+                    numeric=bool(tns.is_numeric_attr(attr)),
+                    intensified=bool(tns.is_intensified_attr(attr)),
+                    hidden=not bool(tns.is_displayable_attr(attr)),
+                    modified=bool(tns.is_modified_attr(attr)),
+                    detectable=bool(tns.is_detectable_attr(attr)),
+                    attribute_byte=attr,
+                )
+            )
+        return out
+
+    def _read_rendering(self, geometry: Geometry) -> list[tuple[int, int, int, int, int]]:
+        """Per-cell colour and highlighting, only for cells that have any.
+
+        Returning every cell of a 24x80 screen as an object is 1920 objects
+        for information that is almost entirely zero, so only non-default
+        cells are reported.
+        """
+        tns = self._require_tnz()
+        out: list[tuple[int, int, int, int, int]] = []
+        for address in range(geometry.buffer_size):
+            fg = int(tns.plane_fg[address])
+            bg = int(tns.plane_bg[address])
+            eh = int(tns.plane_eh[address])
+            if not (fg or bg or eh):
+                continue
+            row, column = geometry.position(address)
+            out.append((row, column, fg, bg, eh))
+        return out
+
+    # ------------------------------------------------------------------- input
+
+    def _keyboard_state(self) -> KeyboardState:
+        """Unlocked only when *both* inhibit flags are clear.
+
+        ``pwait`` is the partition wait condition and ``system_lock_wait`` is
+        the system lock. ``key_aid()`` refuses on either, so reading one and
+        ignoring the other would report a keyboard as ready and then raise on
+        the next keypress.
+        """
+        tns = self._tnz
+        if tns is None:
+            return KeyboardState.UNKNOWN
+        if tns.seslost:
+            return KeyboardState.UNKNOWN
+        locked = bool(tns.pwait) or bool(tns.system_lock_wait)
+        return KeyboardState.LOCKED if locked else KeyboardState.UNLOCKED
+
+    def send_text(self, text: str, *, insert: bool = False) -> None:
+        """Type literal characters at the cursor. Transmits nothing.
+
+        ``text`` is data. ``key_data`` has no mnemonic parsing, so there is no
+        string a caller can supply that becomes a keypress -- which is the
+        whole reason this adapter uses ``Tnz`` rather than ``Ati.send()``,
+        where ``[enter]`` in a string is a transmitted Enter.
+        """
+        tns = self._require_live()
+        if self._keyboard_state() is not KeyboardState.UNLOCKED:
+            # key_data() would happily edit the local buffer with the keyboard
+            # locked, and none of it would ever reach the host.
+            raise KeyboardLocked("terminal keyboard is locked; text was not entered")
+
+        try:
+            if insert:
+                tns.key_ins_data(text)
+            else:
+                tns.key_data(text)
+        except UnicodeEncodeError as exc:
+            raise EncodingFailed(
+                f"text cannot be represented in code page {tns.encoding}: "
+                f"character at offset {exc.start}"
+            ) from exc
+
+    def press_key(self, key: TerminalKey) -> bool:
+        """Press one key. Returns True when an AID was transmitted.
+
+        The return value is the ambiguity boundary: once it is True, a failure
+        to observe what followed is ``UNKNOWN_OUTCOME`` and not a failure.
+        """
+        from tnz.tnz import TnzError
+
+        tns = self._require_live()
+        if self._keyboard_state() is not KeyboardState.UNLOCKED:
+            raise KeyboardLocked(f"terminal keyboard is locked; {key} was not sent")
+
+        if key in _LOCAL_KEY_METHODS:
+            getattr(tns, _LOCAL_KEY_METHODS[key])()
+            return False
+
+        method = _AID_KEY_METHODS.get(key)
+        if method is None:  # pragma: no cover - the enum is exhaustively mapped
+            raise TerminalAdapterError(f"key {key} has no transport mapping")
+
+        try:
+            getattr(tns, method)()
+        except TnzError as exc:
+            # key_aid() checks the lock itself and raises before transmitting,
+            # so this path has sent nothing: not ambiguous.
+            raise KeyboardLocked(f"{key} refused by the terminal: {exc}") from exc
+        except OSError as exc:
+            # The socket failed mid-write. Whether any of it arrived is exactly
+            # what nobody can tell from here.
+            raise AmbiguousTransmission(
+                f"{key} may have been partially transmitted before the socket failed: {exc}"
+            ) from exc
+
+        assert key in SUBMITTING_KEYS  # noqa: S101 - mapping invariant
+        return True
+
+    def set_cursor(self, row: int, column: int) -> None:
+        """Move the cursor. One-based, which is also TNZ's own convention."""
+        tns = self._require_live()
+        geometry = Geometry(rows=int(tns.maxrow), columns=int(tns.maxcol))
+        geometry.validate_position(row, column)
+        tns.set_cursor_position(row, column)
+
+    # ----------------------------------------------------------------- waiting
+
+    def wait_for_data(self, *, timeout_ms: int) -> WaitResult:
+        """Block until the host writes, the deadline passes, or the session dies.
+
+        ``Tnz.wait()`` is tri-state and its values are counter-intuitive:
+        ``None`` means data arrived, ``False`` means the timeout fired, and
+        ``True`` means the session was lost. Nothing here tests it for truth.
+        """
+        tns = self._require_tnz()
+        started = time.monotonic()
+        deadline = _monotonic_deadline(timeout_ms)
+        while True:
+            if tns.seslost:
+                self._lost_reason = _lost_reason(tns.seslost)
+                return WaitResult(
+                    outcome=WaitOutcome.CONNECTION_LOST,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                    detail=self._lost_reason,
+                )
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return WaitResult(
+                    outcome=WaitOutcome.TIMED_OUT,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                    detail=f"no host data within {timeout_ms} ms",
+                )
+
+            tns.updated = False
+            result = tns.wait(timeout=min(remaining, self._poll_interval))
+            if result is None or tns.updated:
+                return WaitResult(
+                    outcome=WaitOutcome.SATISFIED,
+                    screen_changed=True,
+                    elapsed_ms=_elapsed_ms(started),
+                )
+            if result is True:
+                self._lost_reason = _lost_reason(tns.seslost) if tns.seslost else "session lost"
+                return WaitResult(
+                    outcome=WaitOutcome.CONNECTION_LOST,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                    detail=self._lost_reason,
+                )
+            # result is False: this poll interval expired. Loop to the deadline.
+
+    def wait_for_unlock(self, *, timeout_ms: int) -> WaitResult:
+        """Wait until both keyboard inhibit flags clear.
+
+        This is a positive assertion about an observable, not a quiet period.
+        A host that pauses in the middle of writing a screen looks settled to
+        a "nothing changed for a second" check and is not.
+        """
+        tns = self._require_tnz()
+        started = time.monotonic()
+        deadline = _monotonic_deadline(timeout_ms)
+
+        while True:
+            state = self._keyboard_state()
+            if state is KeyboardState.UNLOCKED:
+                return WaitResult(
+                    outcome=WaitOutcome.SATISFIED,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                )
+            if tns.seslost:
+                self._lost_reason = _lost_reason(tns.seslost)
+                return WaitResult(
+                    outcome=WaitOutcome.CONNECTION_LOST,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                    detail=self._lost_reason,
+                )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return WaitResult(
+                    outcome=WaitOutcome.TIMED_OUT,
+                    screen_changed=False,
+                    elapsed_ms=_elapsed_ms(started),
+                    detail=f"keyboard still locked after {timeout_ms} ms",
+                )
+            tns.wait(timeout=min(remaining, self._poll_interval))
+
+    # ---------------------------------------------------------- administrative
+
+    def reset_terminal(self) -> None:
+        """Clear the local inhibit state.
+
+        This resets what the *terminal* believes, which is all a 3270 RESET
+        does. It does not undo anything the host did, and it does not make an
+        ambiguous submission unambiguous.
+        """
+        tns = self._require_live()
+        tns.pwait = False
+        tns.system_lock_wait = False
+
+    # ----------------------------------------------------------------- helpers
+
+    def _require_tnz(self) -> Any:
+        if self._tnz is None:
+            raise ConnectionLost("no terminal connection")
+        return self._tnz
+
+    def _require_live(self) -> Any:
+        tns = self._require_tnz()
+        if tns.seslost:
+            self._lost_reason = _lost_reason(tns.seslost)
+            raise ConnectionLost(f"terminal connection lost: {self._lost_reason}")
+        return tns
+
+    def _describe_target(self) -> str:
+        spec = self._spec
+        if spec is None:
+            return "the configured target"
+        return f"{spec.address}:{spec.port}"
+
+
+def _ensure_event_loop() -> None:
+    """Make sure this thread has an event loop before TNZ asks for one.
+
+    ``Tnz`` calls ``asyncio.get_event_loop()`` and drives it with
+    ``run_until_complete``. Since Python 3.12 that call is deprecated when
+    there is no current loop, and from 3.14 it raises; in a worker thread it
+    has never worked implicitly. Creating the loop here, once, means the
+    adapter does not depend on how its process or thread was started, and no
+    deprecation warning is emitted from library code we do not own.
+    """
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:  # pragma: no cover - a running loop would make Tnz.wait() unusable
+        raise TerminalAdapterError(
+            "the terminal adapter must not run inside a running asyncio loop: "
+            "Tnz.wait() calls run_until_complete"
+        )
+
+    policy_loop = asyncio.get_event_loop_policy()
+    try:
+        loop = policy_loop.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        return
+    if loop.is_closed():
+        asyncio.set_event_loop(asyncio.new_event_loop())
+
+
+def _tls_arguments(tls: TlsRequirement) -> tuple[bool, bool]:
+    """Map a TLS requirement to explicit ``(secure, verifycert)``.
+
+    Both values are always passed to ``Tnz.connect``. Leaving either to the
+    library means accepting its defaults, and its module-level ``connect()``
+    helper will choose port 992 with ``verifycert=False`` for a caller that
+    said nothing.
+    """
+    match tls:
+        case TlsRequirement.REQUIRED:
+            return True, True
+        case TlsRequirement.REQUIRED_NO_VERIFY:
+            return True, False
+        case TlsRequirement.PLAINTEXT:
+            return False, False
+    raise TerminalAdapterError(f"unhandled TLS requirement {tls!r}")  # pragma: no cover
+
+
+def _lost_reason(seslost: object) -> str:
+    """Describe ``Tnz.seslost``, which is either ``True`` or an exc_info triple."""
+    if seslost is True:
+        return "host closed the connection"
+    if isinstance(seslost, tuple) and len(seslost) == 3:
+        exc = seslost[1]
+        return f"{type(exc).__name__}: {exc}" if exc is not None else "connection lost"
+    return str(seslost)
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
