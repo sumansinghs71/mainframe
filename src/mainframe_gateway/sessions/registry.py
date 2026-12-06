@@ -29,7 +29,7 @@ from __future__ import annotations
 import datetime as _dt
 import secrets
 import threading
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from mainframe_gateway.models.errors import (
@@ -351,9 +351,7 @@ class SessionRegistry:
         return [
             r
             for r in self._store.all_records()
-            if not r.finished
-            and r.lease_expires_at is not None
-            and moment >= r.lease_expires_at
+            if not r.finished and r.lease_expires_at is not None and moment >= r.lease_expires_at
         ]
 
     def counts_by_state(self) -> dict[str, int]:

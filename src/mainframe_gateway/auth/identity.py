@@ -34,7 +34,11 @@ import jwt
 from jwt import PyJWKSet
 
 from mainframe_gateway.config.settings import Settings
-from mainframe_gateway.models.errors import AuthenticationError, AuthorizationError, ErrorCode
+from mainframe_gateway.models.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    ErrorCode,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,18 +104,18 @@ class _JwksCache:
 
             keys = self._keys
             if keys is None:
-                raise AuthenticationError(
-                    ErrorCode.TOKEN_INVALID, "signing keys are unavailable"
-                )
+                raise AuthenticationError(ErrorCode.TOKEN_INVALID, "signing keys are unavailable")
             if kid is None:
                 raise AuthenticationError(
-                    ErrorCode.TOKEN_INVALID, "token header has no kid; cannot select a signing key"
+                    ErrorCode.TOKEN_INVALID,
+                    "token header has no kid; cannot select a signing key",
                 )
             for key in keys.keys:
                 if key.key_id == kid:
                     return key.key
         raise AuthenticationError(
-            ErrorCode.TOKEN_INVALID, "token was signed with a key this gateway does not trust"
+            ErrorCode.TOKEN_INVALID,
+            "token was signed with a key this gateway does not trust",
         )
 
     def _fetch_locked(self) -> None:
@@ -120,7 +124,7 @@ class _JwksCache:
             response.raise_for_status()
             self._keys = PyJWKSet.from_dict(response.json())
             self._fetched_at = time.monotonic()
-        except Exception as exc:  # noqa: BLE001 - every failure is the same answer
+        except Exception as exc:
             if self._keys is None:
                 raise AuthenticationError(
                     ErrorCode.DEPENDENCY_UNAVAILABLE,
@@ -207,7 +211,7 @@ class TokenVerifier:
             audience=settings.oidc_audience,
             issuer=settings.oidc_issuer,
             leeway=settings.oidc_leeway_seconds,
-            options=options,
+            options=options,  # type: ignore[arg-type]  # PyJWT types this as a TypedDict
         )
         return decoded
 
@@ -234,7 +238,8 @@ class TokenVerifier:
         subject = claims.get(settings.oidc_principal_claim)
         if not subject or not isinstance(subject, str):
             raise AuthenticationError(
-                ErrorCode.TOKEN_INVALID, f"token has no {settings.oidc_principal_claim} claim"
+                ErrorCode.TOKEN_INVALID,
+                f"token has no {settings.oidc_principal_claim} claim",
             )
 
         scopes = _scopes_from(claims)
@@ -246,7 +251,9 @@ class TokenVerifier:
             )
 
         exp = claims.get("exp")
-        expires_at = _dt.datetime.fromtimestamp(float(exp), _dt.UTC) if exp else _dt.datetime.now(_dt.UTC)
+        expires_at = (
+            _dt.datetime.fromtimestamp(float(exp), _dt.UTC) if exp else _dt.datetime.now(_dt.UTC)
+        )
 
         return Principal(
             subject=subject,

@@ -24,7 +24,8 @@ router = APIRouter(tags=["health"])
     response_model=HealthResponse,
     summary="Liveness",
     description=(
-        "Whether this process is running. Deliberately independent of every mainframe: an "
+        "Whether this process is running. Deliberately independent of every mainframe: "
+        "an "
         "unreachable host is not a reason to restart the gateway."
     ),
 )
@@ -44,7 +45,8 @@ def live(parts: ComponentsDep) -> HealthResponse:
     response_model=HealthResponse,
     summary="Readiness",
     description=(
-        "Whether this process can accept work in its configured role. Reports the checks it "
+        "Whether this process can accept work in its configured role. Reports the "
+        "checks it "
         "ran, including the non-durable in-memory registry of standalone mode."
     ),
 )

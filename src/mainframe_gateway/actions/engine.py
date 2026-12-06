@@ -14,7 +14,7 @@ learned something true.
 
 from __future__ import annotations
 
-import datetime as _dt
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,7 +43,11 @@ from mainframe_gateway.models.actions import (
 )
 from mainframe_gateway.models.errors import ErrorCode, ValidationError
 from mainframe_gateway.models.keys import is_submitting
-from mainframe_gateway.models.screens import ConnectionState, KeyboardState, ScreenSnapshot
+from mainframe_gateway.models.screens import (
+    ConnectionState,
+    KeyboardState,
+    ScreenSnapshot,
+)
 from mainframe_gateway.terminal.adapters.base import (
     AmbiguousTransmission,
     ConnectionLost,
@@ -53,7 +57,11 @@ from mainframe_gateway.terminal.adapters.base import (
 )
 from mainframe_gateway.terminal.readiness import predicates as _readiness
 from mainframe_gateway.terminal.screens import search as _search
-from mainframe_gateway.terminal.screens.snapshot import build_snapshot, fingerprint
+from mainframe_gateway.terminal.screens.snapshot import (
+    build_snapshot,
+    fingerprint,
+    redact_hidden_fields,
+)
 
 
 class AmbiguousOutcome(Exception):
@@ -108,14 +116,23 @@ class ActionEngine:
         return self._pending_ambiguity
 
     def observe(self, *, include_fields: bool = False) -> RawScreen:
-        """Read the screen and advance the version if the host changed it.
+        """Read the screen, redact it, and advance the version if the host changed it.
 
-        The two triggers are the whole rule, and both are host behaviour:
-        the character buffer is different, or the keyboard lock moved. Reading
-        twice with nothing happening in between leaves the version alone, which
-        is what makes it usable as an optimistic-concurrency token.
+        The two version triggers are the whole rule, and both are host
+        behaviour: the character buffer is different, or the keyboard lock
+        moved. Reading twice with nothing happening in between leaves the
+        version alone, which is what makes it usable as an
+        optimistic-concurrency token.
+
+        **Redaction happens here, once.** Everything downstream -- search,
+        extraction, readiness predicates, the public snapshot, the fingerprint
+        and the screen version -- works from the buffer this returns, so there
+        is no code path that can return the contents of a non-display field by
+        forgetting to redact. The unredacted buffer exists only inside this
+        method. Redacting with a fixed-width character also means every
+        coordinate still means what it meant.
         """
-        screen = self._adapter.read_screen(include_fields=include_fields)
+        screen = _redact(self._adapter.read_screen(include_fields=include_fields))
         digest = fingerprint(screen)
         changed = digest != self._last_fingerprint or screen.keyboard is not self._last_keyboard
         if changed:
@@ -250,7 +267,11 @@ class ActionEngine:
                     include_fields=params.include_fields,
                     include_rendering=params.include_rendering,
                 )
-                return {"screen": snapshot.model_dump(by_alias=True, mode="json")}, None, False
+                return (
+                    {"screen": snapshot.model_dump(by_alias=True, mode="json")},
+                    None,
+                    False,
+                )
 
             case GetPropertiesParams():
                 properties = self._adapter.get_terminal_properties()
@@ -282,9 +303,7 @@ class ActionEngine:
                 return (
                     {
                         "found": bool(hits),
-                        "hits": [
-                            {"row": h.row, "column": h.column, "text": h.text} for h in hits
-                        ],
+                        "hits": [{"row": h.row, "column": h.column, "text": h.text} for h in hits],
                     },
                     None,
                     False,
@@ -325,7 +344,8 @@ class ActionEngine:
                 satisfied = self._wait_for(
                     [
                         _readiness.build(
-                            _text_predicate(params), current_version=self._screen_version
+                            _text_predicate(params),
+                            current_version=self._screen_version,
                         )
                     ],
                     deadline=deadline,
@@ -502,8 +522,31 @@ class ActionEngine:
             ErrorCode.FIELD_NOT_FOUND, f"no field starts at row {row} column {column}"
         )
 
-    def _locate_field(self, row: int, column: int) -> Any:
+    def _locate_field(
+        self, row: int, column: int, *, expected_fingerprint: str | None = None
+    ) -> Any:
+        """Find the field the caller named, checking the screen first.
+
+        The fingerprint is checked *before* the field is looked for, and the
+        order matters. A screen that moved under the caller usually has no
+        field at the old coordinates either, so checking existence first would
+        report FIELD_NOT_FOUND -- which reads as "try another coordinate" when
+        the truth is "you are looking at a screen that no longer exists".
+        """
         screen = self.observe(include_fields=True)
+
+        if expected_fingerprint is not None:
+            # ``screen`` came from observe(), so this is a digest of the same
+            # redacted bytes the caller was given. Comparing against the
+            # unredacted buffer would make the check fail for every screen
+            # with anything typed into a password field.
+            actual = fingerprint(screen)
+            if actual != expected_fingerprint:
+                raise ValidationError(
+                    ErrorCode.SCREEN_VERSION_CONFLICT,
+                    "the screen changed since it was read; the field was not written to",
+                )
+
         for fld in screen.fields:
             if fld.row == row and fld.column == column:
                 return screen, fld
@@ -514,20 +557,16 @@ class ActionEngine:
     def _fill_field(self, params: FillFieldParams) -> dict[str, Any]:
         """Write to one field, after checking it is the field the caller meant.
 
-        Checked in order: the field exists, it is not protected, the value
-        fits, and -- if the caller supplied one -- the screen's fingerprint
-        still matches what it measured. The fingerprint check is what stops a
-        value going into a field on a screen that changed since the read.
+        Checked in order: the screen is the one the caller measured, the field
+        exists, it is not protected, the value fits, and the value is one the
+        field accepts. The fingerprint check is what stops a value going into
+        a field on a screen that changed since the read.
         """
-        screen, fld = self._locate_field(params.row, params.column)
-
-        if params.expected_field_fingerprint is not None:
-            actual = fingerprint(screen)
-            if actual != params.expected_field_fingerprint:
-                raise ValidationError(
-                    ErrorCode.SCREEN_VERSION_CONFLICT,
-                    "the screen changed since it was read; the field was not written to",
-                )
+        _screen, fld = self._locate_field(
+            params.row,
+            params.column,
+            expected_fingerprint=params.expected_field_fingerprint,
+        )
 
         if fld.protected:
             raise ValidationError(
@@ -566,6 +605,19 @@ class ActionEngine:
         return {"transmitted": False}
 
 
+def _redact(screen: RawScreen) -> RawScreen:
+    """Return the same screen with every non-display field masked.
+
+    Called at the single point where a raw read enters the engine. The
+    replacement is fixed-width, so the geometry, every field extent and every
+    coordinate are unchanged.
+    """
+    buffer, masked = redact_hidden_fields(screen)
+    if not masked:
+        return screen
+    return dataclasses.replace(screen, buffer=buffer)
+
+
 def _text_predicate(params: WaitForTextParams) -> Any:
     from mainframe_gateway.models.actions import WaitPredicate, WaitPredicateKind
 
@@ -585,7 +637,8 @@ class _TypedTimeout(TimeoutError):
 
 def _keylock_timeout(detail: str | None) -> TimeoutError:
     return _TypedTimeout(
-        ErrorCode.KEYLOCK_TIMEOUT, detail or "keyboard did not unlock before the deadline"
+        ErrorCode.KEYLOCK_TIMEOUT,
+        detail or "keyboard did not unlock before the deadline",
     )
 
 
@@ -596,8 +649,8 @@ def _screen_timeout(detail: str) -> TimeoutError:
 __all__ = [
     "ActionEngine",
     "ActionOutcome",
-    "AmbiguousOutcome",
     "ActionType",
+    "AmbiguousOutcome",
     "Occurrence",
     "SearchMode",
 ]

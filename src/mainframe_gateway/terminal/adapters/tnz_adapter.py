@@ -31,7 +31,10 @@ The four that matter most:
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
+import os
+import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
 
@@ -69,6 +72,16 @@ if TYPE_CHECKING:  # pragma: no cover - import for typing only
 #: this adapter knows what geometry to configure for it. Whether a given host
 #: accepts one is a separate fact, discovered during negotiation and reported
 #: by :meth:`TnzTerminalAdapter.get_terminal_properties`.
+# TNZ installs its own logging configuration the first time a Tnz object is
+# used: its bundled logging.json puts a logging.FileHandler on the relative
+# path "tnz.log", so a process that merely opened a terminal leaves a log file
+# in whatever directory it was started from -- written by the library, with no
+# rotation, outside this gateway's logging configuration and outside its
+# redaction. The empty string is the library's own way to say "install
+# nothing"; the gateway's own handlers then carry everything the "tnz" logger
+# emits. Set at import, because the library reads it lazily and only once.
+os.environ.setdefault("TNZ_LOGGING", "")
+
 DEVICE_GEOMETRY: Final[dict[str, tuple[int, int]]] = {
     "IBM-3278-2": (24, 80),
     "IBM-3278-2-E": (24, 80),
@@ -239,8 +252,10 @@ class TnzTerminalAdapter:
 
         ``connect()`` returned before anything happened, so the only honest
         way to report a connection is to watch an observable until a deadline.
-        A refused connection shows up here as ``seslost``, and a DEVICE-TYPE
-        REJECT shows up as a ``TnzError`` raised out of ``wait()``.
+        A refused connection shows up here as ``seslost``. So does a
+        DEVICE-TYPE REJECT: the library raises while processing received data,
+        inside an asyncio callback, so the exception never reaches this call
+        site and has to be recognised from the lost-session reason instead.
         """
         from tnz.tnz import TnzError
 
@@ -251,6 +266,17 @@ class TnzTerminalAdapter:
             if tns.seslost:
                 reason = _lost_reason(tns.seslost)
                 self._lost_reason = reason
+                self._abandon()
+                # A rejected device type surfaces here, not out of wait(). The
+                # library raises TnzError while processing received data, which
+                # happens inside an asyncio callback, so it reaches us as the
+                # reason the session was lost rather than as an exception at
+                # the call site. Measured against lab/protocol-server's
+                # device-reject scenario.
+                if "DEVICE-TYPE" in reason:
+                    raise DeviceTypeRejected(
+                        f"host refused device type {self._requested_device_type!r}: {reason}"
+                    )
                 raise ConnectionFailed(f"connection failed: {reason}")
 
             if tns.getpeername() != _NO_PEER:
@@ -300,11 +326,10 @@ class TnzTerminalAdapter:
             return
         try:
             tns.shutdown()
-        except Exception:  # noqa: BLE001 - cleanup must not mask the real error
-            try:
+        except Exception:
+            # Nothing further to try: the point is that no handle is left open.
+            with contextlib.suppress(Exception):
                 tns.close()
-            except Exception:  # noqa: BLE001, S110 - nothing further to try
-                pass
 
     def _abandon(self) -> None:
         """Release the connection after a failed setup, keeping the error."""
@@ -312,10 +337,8 @@ class TnzTerminalAdapter:
         self._tnz = None
         self._spec = None
         if tns is not None:
-            try:
+            with contextlib.suppress(Exception):
                 tns.shutdown()
-            except Exception:  # noqa: BLE001, S110
-                pass
 
     def get_connection_state(self) -> ConnectionStatus:
         tns = self._tnz
@@ -399,8 +422,11 @@ class TnzTerminalAdapter:
             connection=ConnectionState.CONNECTED,
             captured_at=_dt.datetime.now(_dt.UTC),
         )
-        if include_fields:
-            screen.fields = self._read_fields(geometry)
+        # Unconditional, and not controlled by include_fields: the field plane
+        # is what identifies non-display (password) fields, so a read without
+        # it would hand back a buffer nothing could redact. include_fields
+        # decides only whether the field list is *reported* to the caller.
+        screen.fields = self._read_fields(geometry)
         if include_rendering:
             screen.rendering = self._read_rendering(geometry)
         return screen
@@ -421,9 +447,7 @@ class TnzTerminalAdapter:
         which is why every row/column below is computed from ``address + 1``.
         """
         tns = self._require_tnz()
-        raw: list[tuple[int, int]] = [
-            (int(addr), int(attr)) for addr, attr in tns.fields()
-        ]
+        raw: list[tuple[int, int]] = [(int(addr), int(attr)) for addr, attr in tns.fields()]
         if not raw:
             return []
 
@@ -677,15 +701,24 @@ class TnzTerminalAdapter:
         return f"{spec.address}:{spec.port}"
 
 
+#: The loop this thread installed for TNZ to use. Tracked here so the adapter
+#: never has to ask asyncio whether one exists: ``asyncio.get_event_loop()``
+#: is deprecated when there is none and raises from 3.14, and the whole point
+#: of this helper is the case where there is none.
+_THREAD_STATE = threading.local()
+
+
 def _ensure_event_loop() -> None:
     """Make sure this thread has an event loop before TNZ asks for one.
 
     ``Tnz`` calls ``asyncio.get_event_loop()`` and drives it with
-    ``run_until_complete``. Since Python 3.12 that call is deprecated when
-    there is no current loop, and from 3.14 it raises; in a worker thread it
-    has never worked implicitly. Creating the loop here, once, means the
-    adapter does not depend on how its process or thread was started, and no
-    deprecation warning is emitted from library code we do not own.
+    ``run_until_complete``. In a worker thread that has never worked
+    implicitly, and in the main thread it is deprecated. Installing a loop here
+    means the adapter does not depend on how its process or thread was started.
+
+    A *running* loop is a different matter: ``Tnz.wait()`` calls
+    ``run_until_complete``, which cannot be re-entered, so being inside one is
+    a programming error and is reported as such rather than deadlocking.
     """
     import asyncio
 
@@ -693,21 +726,17 @@ def _ensure_event_loop() -> None:
         asyncio.get_running_loop()
     except RuntimeError:
         pass
-    else:  # pragma: no cover - a running loop would make Tnz.wait() unusable
+    else:  # pragma: no cover - would deadlock if it were allowed to proceed
         raise TerminalAdapterError(
             "the terminal adapter must not run inside a running asyncio loop: "
-            "Tnz.wait() calls run_until_complete"
+            "Tnz.wait() drives its own loop with run_until_complete"
         )
 
-    policy_loop = asyncio.get_event_loop_policy()
-    try:
-        loop = policy_loop.get_event_loop()
-    except RuntimeError:
+    loop = getattr(_THREAD_STATE, "loop", None)
+    if loop is None or loop.is_closed():
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        return
-    if loop.is_closed():
-        asyncio.set_event_loop(asyncio.new_event_loop())
+        _THREAD_STATE.loop = loop
 
 
 def _tls_arguments(tls: TlsRequirement) -> tuple[bool, bool]:

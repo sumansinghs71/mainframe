@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Query, Response, status
 
 from mainframe_gateway.api.dependencies import ComponentsDep, PrincipalDep
+from mainframe_gateway.api.errors import ERROR_RESPONSES
 from mainframe_gateway.models.actions import ActionRequest, ActionResponse
-from mainframe_gateway.models.errors import ErrorResponse
 from mainframe_gateway.models.screens import ScreenSnapshot
 from mainframe_gateway.models.sessions import CreateSessionRequest, SessionResource
 
@@ -25,22 +25,8 @@ SessionId = Annotated[
     ),
 ]
 
-_ERRORS: dict[int | str, dict[str, object]] = {
-    400: {"model": ErrorResponse, "description": "Request or coordinates invalid"},
-    401: {"model": ErrorResponse, "description": "No usable bearer token"},
-    403: {"model": ErrorResponse, "description": "Refused by policy"},
-    404: {"model": ErrorResponse, "description": "No such session for this caller"},
-    409: {
-        "model": ErrorResponse,
-        "description": (
-            "Conflict: a stale screen version, a session needing reconciliation, or an "
-            "action whose outcome is unknown"
-        ),
-    },
-    429: {"model": ErrorResponse, "description": "Quota exceeded"},
-    502: {"model": ErrorResponse, "description": "The host or the worker failed"},
-    504: {"model": ErrorResponse, "description": "A deadline passed"},
-}
+#: Imported, not redeclared: see mainframe_gateway.api.errors.
+_ERRORS = ERROR_RESPONSES
 
 
 @router.post(
@@ -52,8 +38,13 @@ _ERRORS: dict[int | str, dict[str, object]] = {
     summary="Create a terminal session",
     description=(
         "Opens a TN3270/TN3270E session against an authorized destination. The response "
-        "separates gatewayAuthenticated from hostAuthenticated: a connected socket is not "
-        "an application logon. Pass clientSessionId to make creation idempotent; it is a "
+        ""
+        ""
+        ""
+        "separates gatewayAuthenticated from hostAuthenticated: a connected socket is "
+        "not "
+        "an application logon. Pass clientSessionId to make creation idempotent; it is "
+        "a "
         "correlation id and never the authoritative session id."
     ),
 )
@@ -72,7 +63,8 @@ def create_session(
     responses=_ERRORS,
     summary="Inspect a session",
     description=(
-        "Reports the session's lifecycle state after checking it against reality. A record "
+        "Reports the session's lifecycle state after checking it against reality. A "
+        "record "
         "that survived a restart does not imply the host connection did: if the owning "
         "worker is gone the state is LOST."
     ),
@@ -108,10 +100,13 @@ def close_session(
     responses=_ERRORS,
     summary="Execute one terminal action",
     description=(
-        "Executes a single typed action. execution.outcome reports what was observed and is "
-        "not a boolean: UNKNOWN means something was transmitted and the result was not seen, "
+        "Executes a single typed action. execution.outcome reports what was observed "
+        "and is "
+        "not a boolean: UNKNOWN means something was transmitted and the result was not "
+        "seen, "
         "in which case the host may have acted and the gateway will not retry. "
-        "execution.applicationVerified is null unless an application condition was actually "
+        "execution.applicationVerified is null unless an application condition was "
+        "actually "
         "evaluated."
     ),
 )
@@ -135,8 +130,10 @@ def execute_action(
     responses=_ERRORS,
     summary="Read the current screen",
     description=(
-        "Returns the full screen. Rows are right-trimmed for readability; coordinates still "
-        "address the full negotiated width, and non-display fields are masked before the "
+        "Returns the full screen. Rows are right-trimmed for readability; coordinates "
+        "still "
+        "address the full negotiated width, and non-display fields are masked before "
+        "the "
         "snapshot leaves the worker."
     ),
 )

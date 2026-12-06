@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Header, Request
+from fastapi import Depends, Request
+from fastapi.security import HTTPBearer
 
 from mainframe_gateway.audit.sink import AuditSink, build_sink
 from mainframe_gateway.auth.dev_auth import DevTokenService
@@ -99,9 +100,34 @@ def components(request: Request) -> Components:
 ComponentsDep = Annotated[Components, Depends(components)]
 
 
+#: Declared so the OpenAPI document carries a bearer security scheme rather
+#: than an ``Authorization`` header parameter. Its value is deliberately
+#: ignored: ``HTTPBearer`` collapses "no header" and "not the Bearer scheme"
+#: into the same ``None``, and those are different things to tell a caller.
+#: ``auto_error=False`` keeps the 401 shape this API uses rather than
+#: FastAPI's own.
+_bearer = HTTPBearer(
+    auto_error=False,
+    description=(
+        "An OAuth 2.0 / OIDC access token. The gateway verifies it as a resource server "
+        ""
+        ""
+        ""
+        "against its configured issuer and JWKS; it never takes a key location from the "
+        ""
+        ""
+        ""
+        "token. This token authenticates the caller to the gateway and is not a "
+        "mainframe "
+        "credential."
+    ),
+)
+
+
 def authenticate(
     parts: ComponentsDep,
-    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+    request: Request,
+    _credentials: Annotated[object, Depends(_bearer)] = None,
 ) -> Principal:
     """Verify the bearer token. The only source of caller identity.
 
@@ -110,6 +136,7 @@ def authenticate(
     refuses. There is no header, query parameter or body field by which a
     caller can assert who it is.
     """
+    authorization = request.headers.get("Authorization")
     if not authorization:
         raise AuthenticationError(
             ErrorCode.UNAUTHENTICATED, "an Authorization: Bearer token is required"
@@ -117,7 +144,8 @@ def authenticate(
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token.strip():
         raise AuthenticationError(
-            ErrorCode.UNAUTHENTICATED, "only the Bearer authorization scheme is accepted"
+            ErrorCode.UNAUTHENTICATED,
+            "only the Bearer authorization scheme is accepted",
         )
     token = token.strip()
 

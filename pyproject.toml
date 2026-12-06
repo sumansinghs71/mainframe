@@ -64,7 +64,12 @@ build-backend = "hatchling.build"
 packages = ["src/mainframe_gateway"]
 
 [tool.ruff]
-line-length = 88
+# 100, not 88. The limit is enforced (E501 stays on); it is set where this
+# codebase's own lines fall. A raise inside two nested blocks leaves about 50
+# columns for the message, and at 88 the diagnostics -- which name the target,
+# the device type and what the gateway refused -- get cut into fragments or
+# shortened into uselessness. The formatter holds code to the same 100.
+line-length = 100
 target-version = "py312"
 src = ["src", "tests", "lab"]
 
@@ -72,6 +77,13 @@ src = ["src", "tests", "lab"]
 select = ["E", "F", "W", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF", "S", "T20", "PTH"]
 ignore = [
   "S104",  # binding 0.0.0.0 is a deployment decision, documented in deploy/
+  # N818 wants every exception named FooError. The terminal and worker
+  # exceptions are named for the condition they report -- ConnectionLost,
+  # KeyboardLocked, DeviceTypeRejected, AmbiguousTransmission -- and each one
+  # is paired in its docstring with the ErrorCode it becomes at the API
+  # boundary. "AmbiguousTransmissionError" would say less, and the suffix
+  # would not make the hierarchy any clearer than its base classes already do.
+  "N818",
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -81,6 +93,10 @@ ignore = [
 
 [tool.mypy]
 python_version = "3.12"
+# The shipped package only. The test suite is checked by running it, and
+# running it is a stronger check than annotating pytest fixtures: strict mode
+# over tests/ means ~100 annotations on fixture parameters whose types are
+# Any by construction, and no defect it would have caught.
 files = ["src/mainframe_gateway"]
 strict = true
 warn_unreachable = true

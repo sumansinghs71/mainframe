@@ -168,7 +168,8 @@ class ActionAuthorizer:
         if session_state is SessionState.RECONCILIATION_REQUIRED and not read_only:
             raise ConflictError(
                 ErrorCode.RECONCILIATION_REQUIRED,
-                "this session has an unresolved ambiguous submission; read the screen to "
+                "this session has an unresolved ambiguous submission; read the screen "
+                "to "
                 "establish what the host did before sending anything further",
             )
 
@@ -178,7 +179,8 @@ class ActionAuthorizer:
                 raise ConflictError(
                     ErrorCode.SCREEN_VERSION_CONFLICT,
                     f"action {action.value} on target {target.target_id} requires "
-                    "expectedScreenVersion; read the screen and pass the version you saw",
+                    "expectedScreenVersion; read the screen and pass the version you "
+                    "saw",
                 )
             if request.expected_screen_version != current_screen_version:
                 raise ConflictError(
@@ -187,20 +189,22 @@ class ActionAuthorizer:
                     f"{current_screen_version}; re-read before acting",
                 )
 
-        if self._requires_approval(request, target):
-            if approval is None or not approval.covers(
+        if self._requires_approval(request, target) and (
+            approval is None
+            or not approval.covers(
                 session_id=session_id,
                 action=action,
                 params_fingerprint=params_fingerprint,
                 policy_version=self._policy_version,
                 screen_version=current_screen_version,
                 now=_dt.datetime.now(_dt.UTC),
-            ):
-                raise AuthorizationError(
-                    ErrorCode.APPROVAL_REQUIRED,
-                    f"action {action.value} on target {target.target_id} requires an approval "
-                    "bound to these exact parameters and this screen version",
-                )
+            )
+        ):
+            raise AuthorizationError(
+                ErrorCode.APPROVAL_REQUIRED,
+                f"action {action.value} on target {target.target_id} requires an approval "
+                "bound to these exact parameters and this screen version",
+            )
 
         return ActionDecision(
             action=action,
@@ -265,7 +269,5 @@ class ActionAuthorizer:
         if action.value in target.require_approval_for:
             return True
         if isinstance(request.params, PressKeyParams):
-            return (
-                f"{action.value}:{request.params.key.value}" in target.require_approval_for
-            )
+            return f"{action.value}:{request.params.key.value}" in target.require_approval_for
         return False

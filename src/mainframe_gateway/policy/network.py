@@ -64,9 +64,7 @@ class NetworkGuard:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._always_blocked = tuple(
-            ipaddress.ip_network(cidr) for cidr in ALWAYS_BLOCKED
-        )
+        self._always_blocked = tuple(ipaddress.ip_network(cidr) for cidr in ALWAYS_BLOCKED)
         self._configured_blocked = tuple(
             ipaddress.ip_network(cidr) for cidr in settings.blocked_cidrs
         )

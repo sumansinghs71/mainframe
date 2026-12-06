@@ -31,6 +31,32 @@ def correlation_id(request: Request) -> str:
     return uuid.uuid4().hex
 
 
+#: The error responses every authenticated route can produce. Shared rather
+#: than repeated per router: a route that documents no 401 is a route whose
+#: generated client does not know it needs a token.
+ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    400: {"model": ErrorResponse, "description": "Request or coordinates invalid"},
+    401: {"model": ErrorResponse, "description": "No usable bearer token"},
+    403: {"model": ErrorResponse, "description": "Refused by policy"},
+    404: {"model": ErrorResponse, "description": "No such session for this caller"},
+    409: {
+        "model": ErrorResponse,
+        "description": (
+            "Conflict: a stale screen version, a session needing reconciliation, or an "
+            "action whose outcome is unknown"
+        ),
+    },
+    413: {"model": ErrorResponse, "description": "Payload too large"},
+    429: {"model": ErrorResponse, "description": "Quota exceeded"},
+    502: {"model": ErrorResponse, "description": "The host or the worker failed"},
+    503: {
+        "model": ErrorResponse,
+        "description": "A required dependency is unavailable",
+    },
+    504: {"model": ErrorResponse, "description": "A deadline passed"},
+}
+
+
 def install(app: FastAPI) -> None:
     @app.exception_handler(GatewayError)
     async def _gateway_error(request: Request, exc: GatewayError) -> JSONResponse:
@@ -46,9 +72,7 @@ def install(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation_error(
-        request: Request, exc: RequestValidationError
-    ) -> JSONResponse:
+    async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         # The detail is the schema's own report, which names fields and types
         # and nothing from the host. Returning it is what makes a strict
         # schema usable rather than merely strict.

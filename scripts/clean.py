@@ -40,9 +40,7 @@ def main() -> int:
             shutil.rmtree(path)
             pycache += 1
 
-    print(  # noqa: T201
-        f"removed {len(removed)} cache path(s) and {pycache} __pycache__ director(ies)"
-    )
+    print(f"removed {len(removed)} cache path(s) and {pycache} __pycache__ director(ies)")
     return 0
 
 

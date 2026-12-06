@@ -163,7 +163,9 @@ def encode_frame(payload: dict[str, Any], *, max_bytes: int = MAX_FRAME_BYTES) -
     return body + b"\n"
 
 
-def write_frame(stream: IO[bytes], payload: dict[str, Any], *, max_bytes: int = MAX_FRAME_BYTES) -> None:
+def write_frame(
+    stream: IO[bytes], payload: dict[str, Any], *, max_bytes: int = MAX_FRAME_BYTES
+) -> None:
     """Write one frame and flush it.
 
     The flush is not optional: an unflushed frame on a pipe is a request the

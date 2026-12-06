@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigurationError as exc:
         print(str(exc), file=sys.stderr)  # noqa: T201 - the message is the point
         return 78  # EX_CONFIG
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"configuration is invalid: {exc}", file=sys.stderr)  # noqa: T201
         return 78
 

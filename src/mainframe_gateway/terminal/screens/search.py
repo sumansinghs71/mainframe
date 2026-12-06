@@ -114,9 +114,7 @@ def search(
         start = geometry.address(row, left)
         segment = buffer[start : start + (right - left + 1)]
         for match in pattern.finditer(segment):
-            hits.append(
-                Hit(row=row, column=left + match.start(), text=match.group(0))
-            )
+            hits.append(Hit(row=row, column=left + match.start(), text=match.group(0)))
             if occurrence is Occurrence.FIRST and hits:
                 return hits[:1]
     if occurrence is Occurrence.LAST and hits:
@@ -167,7 +165,11 @@ def extract_after_anchor(
             f"at row {hit.row} column {hit.column}",
         )
     if length is None:
-        return extract_to_end_of_line(buffer, geometry, hit.row, column), hit.row, column
+        return (
+            extract_to_end_of_line(buffer, geometry, hit.row, column),
+            hit.row,
+            column,
+        )
     return (
         extract_region(buffer, geometry, hit.row, column, length),
         hit.row,

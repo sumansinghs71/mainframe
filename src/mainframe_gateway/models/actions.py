@@ -26,7 +26,11 @@ from pydantic import Field
 from mainframe_gateway.models.base import ApiModel
 from mainframe_gateway.models.errors import ErrorCode
 from mainframe_gateway.models.keys import TerminalKey
-from mainframe_gateway.models.screens import CursorPosition, ScreenSnapshot, TerminalProperties
+from mainframe_gateway.models.screens import (
+    CursorPosition,
+    ScreenSnapshot,
+    TerminalProperties,
+)
 
 
 class ActionType(StrEnum):
@@ -348,7 +352,8 @@ class ActionRequest(ApiModel):
     expected_screen_version: int | None = Field(
         default=None,
         ge=0,
-        description="Reject with SCREEN_VERSION_CONFLICT if the screen has moved on. Required for sensitive actions by policy.",
+        description="Reject with SCREEN_VERSION_CONFLICT if the screen has moved on. "
+        "Required for sensitive actions by policy.",
     )
     idempotency_key: str | None = Field(default=None, max_length=128)
 
@@ -372,7 +377,8 @@ class ExecutionResult(ApiModel):
     message: str | None = None
     transmitted: bool = Field(
         default=False,
-        description="True if an AID reached the socket. With outcome UNKNOWN this is the ambiguity.",
+        description="True if an AID reached the socket. With outcome UNKNOWN this is "
+        "the ambiguity.",
     )
     duration_ms: int = Field(ge=0)
 

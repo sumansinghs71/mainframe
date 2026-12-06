@@ -86,14 +86,70 @@ ATTR_INPUT_NUMERIC: Final = 0x10
 #: asserts it agrees with the library, so a typo here cannot hide.
 BIT6: Final[bytes] = bytes(
     [
-        0x40, 0xC1, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7,
-        0xC8, 0xC9, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F,
-        0x50, 0xD1, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7,
-        0xD8, 0xD9, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F,
-        0x60, 0x61, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7,
-        0xE8, 0xE9, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F,
-        0xF0, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7,
-        0xF8, 0xF9, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F,
+        0x40,
+        0xC1,
+        0xC2,
+        0xC3,
+        0xC4,
+        0xC5,
+        0xC6,
+        0xC7,
+        0xC8,
+        0xC9,
+        0x4A,
+        0x4B,
+        0x4C,
+        0x4D,
+        0x4E,
+        0x4F,
+        0x50,
+        0xD1,
+        0xD2,
+        0xD3,
+        0xD4,
+        0xD5,
+        0xD6,
+        0xD7,
+        0xD8,
+        0xD9,
+        0x5A,
+        0x5B,
+        0x5C,
+        0x5D,
+        0x5E,
+        0x5F,
+        0x60,
+        0x61,
+        0xE2,
+        0xE3,
+        0xE4,
+        0xE5,
+        0xE6,
+        0xE7,
+        0xE8,
+        0xE9,
+        0x6A,
+        0x6B,
+        0x6C,
+        0x6D,
+        0x6E,
+        0x6F,
+        0xF0,
+        0xF1,
+        0xF2,
+        0xF3,
+        0xF4,
+        0xF5,
+        0xF6,
+        0xF7,
+        0xF8,
+        0xF9,
+        0x7A,
+        0x7B,
+        0x7C,
+        0x7D,
+        0x7E,
+        0x7F,
     ]
 )
 
@@ -102,8 +158,18 @@ AID_ENTER: Final = 0x7D
 AID_CLEAR: Final = 0x6D
 AID_PA1: Final = 0x6C
 AID_PF_BASE: Final = {
-    0xF1: 1, 0xF2: 2, 0xF3: 3, 0xF4: 4, 0xF5: 5, 0xF6: 6,
-    0xF7: 7, 0xF8: 8, 0xF9: 9, 0x7A: 10, 0x7B: 11, 0x7C: 12,
+    0xF1: 1,
+    0xF2: 2,
+    0xF3: 3,
+    0xF4: 4,
+    0xF5: 5,
+    0xF6: 6,
+    0xF7: 7,
+    0xF8: 8,
+    0xF9: 9,
+    0x7A: 10,
+    0x7B: 11,
+    0x7C: 12,
 }
 
 
@@ -216,9 +282,7 @@ class InboundRecord:
 
     def text(self, code_page: str = "cp037") -> str:
         """All modified field data, in buffer order, decoded."""
-        return "".join(
-            self.data[address].decode(code_page) for address in sorted(self.data)
-        )
+        return "".join(self.data[address].decode(code_page) for address in sorted(self.data))
 
 
 def parse_inbound(record: bytes, *, tn3270e: bool) -> InboundRecord | None:
@@ -352,7 +416,12 @@ class Tn3270Server:
     ) -> None:
         self.host = host
         self.requested_port = port
-        self.scenario = scenario
+        # Coerced, not stored as given. Every behaviour below is selected with
+        # ``is``, so a caller that passed the scenario's string value would get
+        # a server that negotiated normally and quietly exercised nothing --
+        # a test claiming to cover a failure it never produced. Scenario()
+        # raises on a value that is not one of them.
+        self.scenario = Scenario(scenario)
         self.code_page = code_page
         self.rows = rows
         self.columns = columns
@@ -364,6 +433,10 @@ class Tn3270Server:
         self.negotiated_device_types: list[str] = []
         self.inbound: list[InboundRecord] = []
         self.connection_count = 0
+        #: Live client writers. asyncio's wait_closed() waits for open
+        #: connection handlers, so a server with a client still attached never
+        #: finishes closing. Tracking them gives stop() something to close.
+        self._writers: set[asyncio.StreamWriter] = set()
 
     async def start(self) -> Tn3270Server:
         self._server = await asyncio.start_server(
@@ -372,15 +445,24 @@ class Tn3270Server:
         sockets = self._server.sockets or ()
         if sockets:
             self.port = sockets[0].getsockname()[1]
-        LOG.info("fixture listening on %s:%d scenario=%s", self.host, self.port, self.scenario)
+        LOG.info(
+            "fixture listening on %s:%d scenario=%s",
+            self.host,
+            self.port,
+            self.scenario,
+        )
         return self
 
     async def stop(self) -> None:
         if self._server is None:
             return
         self._server.close()
+        for writer in list(self._writers):
+            with contextlib.suppress(Exception):
+                writer.close()
+        self._writers.clear()
         with contextlib.suppress(Exception):
-            await self._server.wait_closed()
+            await asyncio.wait_for(self._server.wait_closed(), timeout=2)
         self._server = None
 
     async def __aenter__(self) -> Tn3270Server:
@@ -395,6 +477,7 @@ class Tn3270Server:
         self.connection_count += 1
         peer = writer.get_extra_info("peername")
         LOG.info("connection from %s", peer)
+        self._writers.add(writer)
         try:
             if self.scenario is Scenario.RESET_ON_CONNECT:
                 await self._abort(writer)
@@ -423,6 +506,7 @@ class Tn3270Server:
         except Exception:
             LOG.exception("fixture handler failed")
         finally:
+            self._writers.discard(writer)
             with contextlib.suppress(Exception):
                 writer.close()
                 await writer.wait_closed()
@@ -435,9 +519,7 @@ class Tn3270Server:
             import struct
 
             with contextlib.suppress(OSError):
-                sock.setsockopt(
-                    _socket.SOL_SOCKET, _socket.SO_LINGER, struct.pack("ii", 1, 0)
-                )
+                sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_LINGER, struct.pack("ii", 1, 0))
         writer.close()
         with contextlib.suppress(Exception):
             await writer.wait_closed()
@@ -468,8 +550,17 @@ class Tn3270Server:
         if self.scenario is Scenario.DEVICE_REJECT:
             writer.write(
                 bytes(
-                    [IAC, SB, OPT_TN3270E, E_DEVICE_TYPE, E_REJECT, E_REASON,
-                     REASON_INV_DEVICE_TYPE, IAC, SE]
+                    [
+                        IAC,
+                        SB,
+                        OPT_TN3270E,
+                        E_DEVICE_TYPE,
+                        E_REJECT,
+                        E_REASON,
+                        REASON_INV_DEVICE_TYPE,
+                        IAC,
+                        SE,
+                    ]
                 )
             )
             await writer.drain()
@@ -491,9 +582,7 @@ class Tn3270Server:
         functions = await self._read_telnet(reader)
         requested = self._functions_from(functions)
         writer.write(
-            bytes([IAC, SB, OPT_TN3270E, E_FUNCTIONS, E_IS])
-            + requested
-            + bytes([IAC, SE])
+            bytes([IAC, SB, OPT_TN3270E, E_FUNCTIONS, E_IS]) + requested + bytes([IAC, SE])
         )
         await writer.drain()
         return True
@@ -578,7 +667,11 @@ class Tn3270Server:
     # ----------------------------------------------------------------- serving
 
     async def _write_screen(
-        self, writer: asyncio.StreamWriter, screen: ScreenDefinition, *, tn3270e: bool = True
+        self,
+        writer: asyncio.StreamWriter,
+        screen: ScreenDefinition,
+        *,
+        tn3270e: bool = True,
     ) -> None:
         payload = screen.datastream(self.code_page)
         if tn3270e:
@@ -706,9 +799,7 @@ async def _amain() -> int:
     parser = argparse.ArgumentParser(description="TN3270E protocol test fixture")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=3270)
-    parser.add_argument(
-        "--scenario", default=Scenario.NORMAL, choices=[s.value for s in Scenario]
-    )
+    parser.add_argument("--scenario", default=Scenario.NORMAL, choices=[s.value for s in Scenario])
     parser.add_argument("--rows", type=int, default=24)
     parser.add_argument("--columns", type=int, default=80)
     parser.add_argument("--code-page", default="cp037")

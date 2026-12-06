@@ -98,6 +98,6 @@ def is_submitting(key: TerminalKey) -> bool:
     return key in SUBMITTING_KEYS
 
 
-assert SUBMITTING_KEYS | LOCAL_KEYS == set(TerminalKey), (  # noqa: S101
+assert set(TerminalKey) == SUBMITTING_KEYS | LOCAL_KEYS, (  # noqa: S101
     "every key must be classified as submitting or local"
 )

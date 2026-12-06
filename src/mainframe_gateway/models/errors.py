@@ -27,8 +27,8 @@ class ErrorCode(StrEnum):
 
     # --- identity and authorization -----------------------------------------
     UNAUTHENTICATED = "UNAUTHENTICATED"
-    TOKEN_INVALID = "TOKEN_INVALID"
-    TOKEN_EXPIRED = "TOKEN_EXPIRED"
+    TOKEN_INVALID = "TOKEN_INVALID"  # noqa: S105 - an error code, not a secret
+    TOKEN_EXPIRED = "TOKEN_EXPIRED"  # noqa: S105 - an error code, not a secret
     INSUFFICIENT_SCOPE = "INSUFFICIENT_SCOPE"
     FORBIDDEN = "FORBIDDEN"
     TARGET_NOT_AUTHORIZED = "TARGET_NOT_AUTHORIZED"
@@ -116,7 +116,9 @@ class ErrorResponse(ApiModel):
     """The single error body shape used by every endpoint."""
 
     code: ErrorCode
-    message: str = Field(description="Human-readable, safe to log, never contains screen data or credentials.")
+    message: str = Field(
+        description="Human-readable, safe to log, never contains screen data or credentials."
+    )
     detail: str | None = None
     session_id: str | None = None
     action_id: str | None = None

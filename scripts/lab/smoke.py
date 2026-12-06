@@ -44,25 +44,26 @@ class Smoke:
     # ------------------------------------------------------------------ utils
 
     def step(self, name: str) -> None:
-        print(f"\n--- {name} " + "-" * max(0, 60 - len(name)))  # noqa: T201
+        print(f"\n--- {name} " + "-" * max(0, 60 - len(name)))
 
     def show(self, label: str, value: Any) -> None:
         if not self.verbose:
             return
         if isinstance(value, (dict, list)):
-            print(f"{label}: {json.dumps(value, indent=2)[:1600]}")  # noqa: T201
+            print(f"{label}: {json.dumps(value, indent=2)[:1600]}")
         else:
-            print(f"{label}: {value}")  # noqa: T201
+            print(f"{label}: {value}")
 
     def expect(self, condition: bool, message: str) -> None:
         if condition:
-            print(f"  PASS {message}")  # noqa: T201
+            print(f"  PASS {message}")
         else:
-            print(f"  FAIL {message}")  # noqa: T201
+            print(f"  FAIL {message}")
             self.failures.append(message)
 
     def headers(self) -> dict[str, str]:
-        assert self.token is not None
+        if self.token is None:
+            raise RuntimeError("no token yet: sign in before calling an authenticated route")
         return {"Authorization": f"Bearer {self.token}"}
 
     def action(self, params: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
@@ -95,7 +96,7 @@ class Smoke:
             f"{self.base}/dev/token", json={"tenant": "lab", "scopes": DEFAULT_SCOPES}
         )
         if token_response.status_code != 200:
-            print(f"  FAIL cannot get a development token: {token_response.text}")  # noqa: T201
+            print(f"  FAIL cannot get a development token: {token_response.text}")
             return 1
         self.token = token_response.json()["accessToken"]
         self.expect(True, "a development token was issued")
@@ -124,7 +125,7 @@ class Smoke:
         )
         self.show("POST /sessions", created.json())
         if created.status_code != 201:
-            print("  FAIL session creation failed; stopping")  # noqa: T201
+            print("  FAIL session creation failed; stopping")
             return 1
         body = created.json()
         self.session_id = body["sessionId"]
@@ -145,10 +146,10 @@ class Smoke:
         self.show("geometry", screen["geometry"])
         self.show("cursor", screen["cursor"])
         self.show("keyboard", screen["keyboard"])
-        print("  screen:")  # noqa: T201
+        print("  screen:")
         for index, row in enumerate(screen["rows"], start=1):
             if row.strip():
-                print(f"   {index:3d} | {row}")  # noqa: T201
+                print(f"   {index:3d} | {row}")
         self.expect(
             any(row.strip() for row in screen["rows"]),
             "the host sent a screen with content on it",
@@ -160,7 +161,8 @@ class Smoke:
         if hidden:
             self.expect(
                 screen["redactedRegions"] >= 1,
-                f"{screen['redactedRegions']} non-display field(s) were masked before the "
+                f"{screen['redactedRegions']} non-display field(s) were masked before "
+                f"the "
                 "snapshot left the worker",
             )
 
@@ -170,14 +172,13 @@ class Smoke:
         literal = self.action({"action": "sendText", "text": "[Enter]"})
         self.show("sendText '[Enter]'", literal["body"]["execution"])
         self.expect(
-            literal["status"] == 200
-            and literal["body"]["execution"]["transmitted"] is False,
+            literal["status"] == 200 and literal["body"]["execution"]["transmitted"] is False,
             "sendText transmits nothing, even when the text spells a key name",
         )
 
         self.step("type and submit")
         if not input_fields:
-            print("  SKIP no unprotected field on this screen to type into")  # noqa: T201
+            print("  SKIP no unprotected field on this screen to type into")
         else:
             field = input_fields[0]
             cursor = self.action(
@@ -213,12 +214,12 @@ class Smoke:
             )
             after = enter["body"].get("screen") or {}
             if after.get("rows"):
-                print("  screen after Enter:")  # noqa: T201
+                print("  screen after Enter:")
                 for index, row in enumerate(after["rows"], start=1):
                     if row.strip():
-                        print(f"   {index:3d} | {row}")  # noqa: T201
+                        print(f"   {index:3d} | {row}")
         elif enter["body"].get("code") == "UNKNOWN_OUTCOME":
-            print(  # noqa: T201
+            print(
                 "  NOTE Enter was transmitted and the result was not observed. That is "
                 "UNKNOWN_OUTCOME, not a failure, and the gateway will not retry it."
             )
@@ -226,9 +227,7 @@ class Smoke:
             self.expect(False, f"Enter failed: {enter['body']}")
 
         self.step("stale screen version is refused")
-        stale = self.action(
-            {"action": "pressKey", "key": "Enter"}, expectedScreenVersion=version
-        )
+        stale = self.action({"action": "pressKey", "key": "Enter"}, expectedScreenVersion=version)
         self.show("pressKey with a stale version", stale["body"])
         self.expect(
             stale["status"] == 409 and stale["body"].get("code") == "SCREEN_VERSION_CONFLICT",
@@ -240,9 +239,7 @@ class Smoke:
             f"{self.base}/v1/mainframe/sessions/{self.session_id}/screen",
             headers=self.headers(),
         ).json()
-        needle = next(
-            (row.strip().split()[0] for row in current["rows"] if row.strip()), None
-        )
+        needle = next((row.strip().split()[0] for row in current["rows"] if row.strip()), None)
         if needle:
             found = self.action({"action": "search", "text": needle})
             self.show(f"search {needle!r}", found["body"]["data"])
@@ -254,7 +251,11 @@ class Smoke:
             extracted = self.action(
                 {
                     "action": "extract",
-                    "region": {"row": hit["row"], "column": hit["column"], "length": len(needle)},
+                    "region": {
+                        "row": hit["row"],
+                        "column": hit["column"],
+                        "length": len(needle),
+                    },
                 }
             )
             self.show("extract that region", extracted["body"]["data"])
@@ -272,15 +273,14 @@ class Smoke:
         )
 
         self.step("wait for text")
-        waited = self.action(
-            {"action": "waitForText", "text": needle or "READY"}, timeoutMs=5000
-        )
+        waited = self.action({"action": "waitForText", "text": needle or "READY"}, timeoutMs=5000)
         self.show("waitForText", waited["body"]["execution"])
         self.expect(waited["status"] == 200, "waitForText was satisfied")
 
         self.step("cross-session isolation")
         other = self.client.post(
-            f"{self.base}/dev/token", json={"tenant": "other-tenant", "scopes": DEFAULT_SCOPES}
+            f"{self.base}/dev/token",
+            json={"tenant": "other-tenant", "scopes": DEFAULT_SCOPES},
         ).json()["accessToken"]
         peek = self.client.get(
             f"{self.base}/v1/mainframe/sessions/{self.session_id}",
@@ -294,28 +294,29 @@ class Smoke:
 
         self.step("close")
         closed = self.client.delete(
-            f"{self.base}/v1/mainframe/sessions/{self.session_id}", headers=self.headers()
+            f"{self.base}/v1/mainframe/sessions/{self.session_id}",
+            headers=self.headers(),
         ).json()
         self.show("DELETE /sessions", {"state": closed["state"]})
         self.expect(closed["state"] == "CLOSED", "the session closed")
 
         gone = self.action({"action": "readScreen"})
-        self.expect(
-            gone["status"] in (404, 409), "a closed session will not execute actions"
-        )
+        self.expect(gone["status"] in (404, 409), "a closed session will not execute actions")
 
-        print("\n" + "=" * 68)  # noqa: T201
+        print("\n" + "=" * 68)
         if self.failures:
-            print(f"SMOKE FAILED: {len(self.failures)} check(s) did not pass")  # noqa: T201
+            print(f"SMOKE FAILED: {len(self.failures)} check(s) did not pass")
             for failure in self.failures:
-                print(f"  - {failure}")  # noqa: T201
+                print(f"  - {failure}")
             return 1
-        print("SMOKE PASSED")  # noqa: T201
-        print(  # noqa: T201
+        print("SMOKE PASSED")
+        print(
             f"Target: {self.target_id}. What this proves depends on what that target is:\n"
-            "  lab-protocol-fixture -> the API, policy, worker and adapter over a real\n"
+            "  lab-protocol-fixture -> the API, policy, worker and adapter over a "
+            "real\n"
             "    socket and a real 3270 datastream. NOT integration evidence.\n"
-            "  lab-mvs              -> a real host operating system. Integration evidence."
+            "  lab-mvs              -> a real host operating system. Integration "
+            "evidence."
         )
         return 0
 

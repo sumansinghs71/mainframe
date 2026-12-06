@@ -173,7 +173,8 @@ class TerminalSpec(ApiModel):
         description="Requested device type. The negotiated type is reported separately.",
     )
     code_page: str | None = Field(
-        default=None, description="EBCDIC code page, e.g. cp037 or cp1047. Defaults to configuration."
+        default=None,
+        description="EBCDIC code page, e.g. cp037 or cp1047. Defaults to configuration.",
     )
     lu_name: str | None = Field(default=None, max_length=17)
 
@@ -249,7 +250,8 @@ class AuthenticationStatus(ApiModel):
     gateway_tenant: str
     host_authenticated: bool = Field(
         default=False,
-        description="False until a configured host-authentication provider reports a verified logon.",
+        description="False until a configured host-authentication provider reports a "
+        "verified logon.",
     )
     host_authentication_method: str | None = None
 
@@ -261,7 +263,9 @@ class SessionResource(ApiModel):
     client_session_id: str | None = None
     state: SessionState
     target_id: str
-    environment: str = Field(description="Destination environment classification, e.g. lab or production.")
+    environment: str = Field(
+        description="Destination environment classification, e.g. lab or production."
+    )
     authentication: AuthenticationStatus
     terminal: TerminalProperties | None = None
     screen_version: int = Field(default=0, ge=0)
@@ -273,5 +277,16 @@ class SessionResource(ApiModel):
     screen: ScreenSnapshot | None = None
     reconciliation_reason: str | None = Field(
         default=None,
-        description="Set when state is RECONCILIATION_REQUIRED: what was transmitted but not observed.",
+        description="Set when state is RECONCILIATION_REQUIRED: what was transmitted "
+        "but not observed.",
+    )
+    failure_reason: str | None = Field(
+        default=None,
+        description=(
+            "Why the session reached LOST or FAILED. Reported because the state alone "
+            "is "
+            "not actionable: a dead worker, an expired lease and a host that hung up "
+            "all "
+            "read as LOST, and they call for different responses."
+        ),
     )

@@ -113,7 +113,9 @@ class FieldAttributes(StrictApiModel):
     protected: bool
     numeric: bool
     intensified: bool
-    hidden: bool = Field(description="Non-displayable: a password field. Its contents are never returned.")
+    hidden: bool = Field(
+        description="Non-displayable: a password field. Its contents are never returned."
+    )
     modified: bool
     detectable: bool
     attribute_byte: int = Field(ge=0, le=255)
@@ -144,11 +146,14 @@ class ScreenSnapshot(StrictApiModel):
     keyboard: KeyboardState
     geometry: Geometry
     cursor: CursorPosition
-    rows: list[str] = Field(description="One entry per row, right-trimmed. Coordinates still address the full width.")
+    rows: list[str] = Field(
+        description="One entry per row, right-trimmed. Coordinates still address the full width."
+    )
     captured_at: _dt.datetime
     fingerprint: str | None = Field(
         default=None,
-        description="Stable digest of the untrimmed buffer. Equal fingerprints mean identical screens.",
+        description="Stable digest of the untrimmed buffer. Equal fingerprints mean "
+        "identical screens.",
     )
     fields: list[FieldAttributes] | None = None
     rendering: list[CellRendering] | None = None
@@ -178,7 +183,13 @@ class TerminalProperties(ApiModel):
 
     device_type: str
     requested_device_type: str
-    tn3270e: bool = Field(description="True when TN3270E was negotiated, not merely requested.")
+    tn3270e: bool = Field(
+        # Pinned, not generated. The camelCase generator turns this name into
+        # "tn3270E", which is not a name anybody would choose for a public
+        # field and not one that can be changed later without breaking callers.
+        alias="tn3270e",
+        description="True when TN3270E was negotiated, not merely requested.",
+    )
     geometry: Geometry
     alternate_geometry: Geometry
     code_page: str

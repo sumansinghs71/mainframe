@@ -22,10 +22,12 @@ here and is the only id the gateway will act on.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import hashlib
 import json
 import logging
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -75,7 +77,10 @@ from mainframe_gateway.sessions.registry import (
     SessionRegistry,
     new_session_id,
 )
-from mainframe_gateway.terminal.adapters.tnz_adapter import DEVICE_GEOMETRY, TnzTerminalAdapter
+from mainframe_gateway.terminal.adapters.tnz_adapter import (
+    DEVICE_GEOMETRY,
+    TnzTerminalAdapter,
+)
 from mainframe_gateway.workers.protocol import Operation, Response
 from mainframe_gateway.workers.supervisor import WorkerSupervisor, WorkerTerminated
 
@@ -120,10 +125,47 @@ class SessionManager:
         self._host_auth = host_auth
         self._authorizer = ActionAuthorizer(policy_version=targets.version)
         self._idempotent: dict[tuple[str, str], _IdempotentResult] = {}
+        # Serialization, per session and per creation key.
+        #
+        # The worker handle already serializes its own pipe, but that is not
+        # enough: the screen-version check, the idempotency-key lookup and the
+        # worker call have to be one indivisible step. Two callers that both
+        # read screen version 4 and then both queued on the worker's lock
+        # would each submit an Enter against the screen only one of them
+        # measured, and both would be told they succeeded.
+        #
+        # These locks are process-local, which is exactly as far as Mode A
+        # goes. Mode B has to do the same work in the store -- a unique
+        # constraint on (tenant, client_session_id) and a compare-and-set on
+        # the screen version -- and this is noted in the mode's limitations
+        # rather than pretended away.
+        self._guard = threading.Lock()
+        self._session_locks: dict[str, threading.Lock] = {}
+        self._creation_locks: dict[tuple[str, str], threading.Lock] = {}
+
+    def _session_lock(self, session_id: str) -> threading.Lock:
+        with self._guard:
+            return self._session_locks.setdefault(session_id, threading.Lock())
+
+    def _creation_lock(self, tenant: str, client_session_id: str) -> threading.Lock:
+        with self._guard:
+            return self._creation_locks.setdefault((tenant, client_session_id), threading.Lock())
 
     # ------------------------------------------------------------------ create
 
     def create(self, request: CreateSessionRequest, principal: Principal) -> SessionResource:
+        """Create a session, or return the one this correlation id already made.
+
+        Held under a per-correlation-id lock when the caller supplied one, so
+        that "look for an existing session, then make one" cannot run twice
+        concurrently and open two host connections for one logical request.
+        """
+        if not request.client_session_id:
+            return self._create(request, principal)
+        with self._creation_lock(principal.tenant, request.client_session_id):
+            return self._create(request, principal)
+
+    def _create(self, request: CreateSessionRequest, principal: Principal) -> SessionResource:
         started = time.monotonic()
 
         # Idempotent creation, before anything is allocated.
@@ -192,7 +234,10 @@ class SessionManager:
         )
 
         now = _dt.datetime.now(_dt.UTC)
-        idle = min(request.options.idle_timeout_seconds, self._settings.session_idle_timeout_seconds)
+        idle = min(
+            request.options.idle_timeout_seconds,
+            self._settings.session_idle_timeout_seconds,
+        )
         session_id = new_session_id()
         record = SessionRecord(
             session_id=session_id,
@@ -265,7 +310,10 @@ class SessionManager:
                 )
                 raise TerminalError(
                     ErrorCode.KEYLOCK_TIMEOUT,
-                    "the terminal connected and negotiated, but the host never unlocked the "
+                    "the terminal connected and negotiated, but the host never unlocked "
+                    ""
+                    ""
+                    "the "
                     f"keyboard ({readiness.get('detail') or 'no detail'})",
                     http_status=504,
                 )
@@ -308,10 +356,8 @@ class SessionManager:
             current = self._registry.store.get(session_id)
             if current is not None and not current.finished:
                 reason = exc.message if isinstance(exc, GatewayError) else str(exc)
-                try:
+                with contextlib.suppress(ConflictError):
                     self._registry.transition(session_id, SessionState.FAILED, reason=reason)
-                except ConflictError:
-                    pass
             self._emit(
                 AuditEvent.SESSION_CREATED,
                 principal,
@@ -323,9 +369,7 @@ class SessionManager:
             self._update_gauges()
             raise
 
-    def _resolve_target(
-        self, request: CreateSessionRequest, principal: Principal
-    ) -> TargetPolicy:
+    def _resolve_target(self, request: CreateSessionRequest, principal: Principal) -> TargetPolicy:
         if request.target_id is not None:
             return self._targets.resolve_by_id(request.target_id, principal)
 
@@ -367,7 +411,12 @@ class SessionManager:
         return self._resource(record, screen=None, terminal=properties)
 
     def read_screen(
-        self, session_id: str, principal: Principal, *, include_fields: bool, include_rendering: bool
+        self,
+        session_id: str,
+        principal: Principal,
+        *,
+        include_fields: bool,
+        include_rendering: bool,
     ) -> ScreenSnapshot:
         principal.require_scope(SCOPE_SCREEN_READ)
         record = self._executable_record(session_id, principal)
@@ -386,14 +435,31 @@ class SessionManager:
         screen = response.result.get("data", {}).get("screen")
         if screen is None:
             raise TerminalError(
-                ErrorCode.INTERNAL_ERROR, "the worker returned no screen for a screen read"
+                ErrorCode.INTERNAL_ERROR,
+                "the worker returned no screen for a screen read",
             )
-        self._registry.touch(session_id, screen_version=int(response.result.get("screenVersion", 0)))
+        self._registry.touch(
+            session_id, screen_version=int(response.result.get("screenVersion", 0))
+        )
         return ScreenSnapshot.model_validate(screen)
 
     # ---------------------------------------------------------------- actions
 
     def execute(
+        self, session_id: str, request: ActionRequest, principal: Principal
+    ) -> ActionResponse:
+        """Execute one action, serially with every other action on this session.
+
+        The lock covers the idempotency lookup, the authorization decision --
+        which is where ``expectedScreenVersion`` is checked -- and the worker
+        call, because a check made outside the serialization is not a check.
+        """
+        # Taken before the record is read: the state and screen version this
+        # decision rests on must not move underneath it.
+        with self._session_lock(session_id):
+            return self._execute_locked(session_id, request, principal)
+
+    def _execute_locked(
         self, session_id: str, request: ActionRequest, principal: Principal
     ) -> ActionResponse:
         record = self._executable_record(session_id, principal)
@@ -479,7 +545,8 @@ class SessionManager:
                     started=started,
                     message=(
                         f"the worker terminated while {request.action.value} was executing; "
-                        "the host may have acted. This will not be retried automatically."
+                        "the host may have acted. This will not be retried "
+                        "automatically."
                     ),
                     transmitted=True,
                 )
@@ -489,18 +556,16 @@ class SessionManager:
         result = response.result or {}
         screen_version = int(result.get("screenVersion", record.screen_version))
         outcome_name = "ok" if response.ok else (response.error_code or "error")
-        metrics.ACTION_SECONDS.labels(
-            action=request.action.value, outcome=outcome_name
-        ).observe(time.monotonic() - started)
+        metrics.ACTION_SECONDS.labels(action=request.action.value, outcome=outcome_name).observe(
+            time.monotonic() - started
+        )
 
         if result.get("pendingAmbiguity"):
             record = self._mark_reconciliation(record, str(result["pendingAmbiguity"]))
         else:
             record = self._registry.touch(session_id, screen_version=screen_version)
 
-        screen = (
-            ScreenSnapshot.model_validate(result["screen"]) if result.get("screen") else None
-        )
+        screen = ScreenSnapshot.model_validate(result["screen"]) if result.get("screen") else None
         data = _action_data(result.get("data") or {})
 
         if response.ok:
@@ -523,7 +588,9 @@ class SessionManager:
                 target_ref=record.target_id,
             )
         else:
-            code = ErrorCode(response.error_code) if response.error_code else ErrorCode.INTERNAL_ERROR
+            code = (
+                ErrorCode(response.error_code) if response.error_code else ErrorCode.INTERNAL_ERROR
+            )
 
             if code in PRE_EXECUTION_CODES:
                 # Nothing ran. Report it as the request error it is, and do
@@ -553,7 +620,11 @@ class SessionManager:
                     target_ref=record.target_id,
                     error_code=code.value,
                 )
-            elif code in (ErrorCode.KEYLOCK_TIMEOUT, ErrorCode.SCREEN_TIMEOUT, ErrorCode.ACTION_TIMEOUT):
+            elif code in (
+                ErrorCode.KEYLOCK_TIMEOUT,
+                ErrorCode.SCREEN_TIMEOUT,
+                ErrorCode.ACTION_TIMEOUT,
+            ):
                 metrics.ACTION_TIMEOUTS.labels(kind=code.value).inc()
             elif code is ErrorCode.HOST_DISCONNECTED:
                 metrics.HOST_DISCONNECTS.inc()
@@ -585,7 +656,9 @@ class SessionManager:
 
         if request.idempotency_key:
             self._idempotent[(record.session_id, request.idempotency_key)] = _IdempotentResult(
-                action_id=action_id, response=action_response, recorded_at=time.monotonic()
+                action_id=action_id,
+                response=action_response,
+                recorded_at=time.monotonic(),
             )
         return action_response
 
@@ -598,10 +671,8 @@ class SessionManager:
         if record.finished:
             return self._resource(record, screen=None, terminal=None)
 
-        try:
+        with contextlib.suppress(ConflictError):
             self._registry.transition(session_id, SessionState.CLOSING)
-        except ConflictError:
-            pass
         self._supervisor.release(session_id)
         record = self._registry.transition(session_id, SessionState.CLOSED)
         self._idempotent = {
@@ -627,17 +698,19 @@ class SessionManager:
             self._supervisor.release(record.session_id)
             try:
                 self._registry.transition(
-                    record.session_id, SessionState.EXPIRED, reason="lifetime or idle timeout"
+                    record.session_id,
+                    SessionState.EXPIRED,
+                    reason="lifetime or idle timeout",
                 )
                 expired += 1
             except ConflictError:
                 pass
 
         for session_id in self._supervisor.dead_sessions():
-            record = self._registry.store.get(session_id)
+            dead = self._registry.store.get(session_id)
             self._supervisor.release(session_id)
-            if record is not None and not record.finished:
-                self._mark_lost(record, "worker process exited")
+            if dead is not None and not dead.finished:
+                self._mark_lost(dead, "worker process exited")
                 metrics.WORKER_CRASHES.inc()
                 lost += 1
 
@@ -659,8 +732,10 @@ class SessionManager:
         if record.state is SessionState.LOST:
             raise ConflictError(
                 ErrorCode.SESSION_LOST,
-                f"session {session_id} is lost: {record.failure_reason or 'the worker is gone'}. "
-                "A terminal connection does not survive its worker; create a new session.",
+                f"session {session_id} is lost: "
+                f"{record.failure_reason or 'the worker is gone'}. "
+                "A terminal connection does not survive its worker; create a new "
+                "session.",
             )
         if record.finished:
             raise ConflictError(
@@ -687,7 +762,9 @@ class SessionManager:
         if now >= record.expires_at or now >= record.idle_expires_at:
             self._supervisor.release(record.session_id)
             return self._registry.transition(
-                record.session_id, SessionState.EXPIRED, reason="lifetime or idle timeout"
+                record.session_id,
+                SessionState.EXPIRED,
+                reason="lifetime or idle timeout",
             )
         handle = self._supervisor.get(record.session_id)
         if record.state is not SessionState.CREATED and (handle is None or not handle.alive):
@@ -697,9 +774,7 @@ class SessionManager:
     def _mark_lost(self, record: SessionRecord, reason: str) -> SessionRecord:
         self._supervisor.release(record.session_id)
         try:
-            updated = self._registry.transition(
-                record.session_id, SessionState.LOST, reason=reason
-            )
+            updated = self._registry.transition(record.session_id, SessionState.LOST, reason=reason)
         except ConflictError:
             return record
         self._audit.emit(
@@ -725,9 +800,7 @@ class SessionManager:
             return record
 
     def _worker_failure(self, record: SessionRecord, response: Response) -> GatewayError:
-        code = (
-            ErrorCode(response.error_code) if response.error_code else ErrorCode.INTERNAL_ERROR
-        )
+        code = ErrorCode(response.error_code) if response.error_code else ErrorCode.INTERNAL_ERROR
         if code is ErrorCode.HOST_DISCONNECTED:
             self._mark_lost(record, response.error_message or "host disconnected")
         return _error_from_worker(response)
@@ -792,6 +865,7 @@ class SessionManager:
             permitted_actions=list(record.permitted_actions),
             screen=screen,
             reconciliation_reason=record.reconciliation_reason,
+            failure_reason=record.failure_reason,
         )
 
     def _update_gauges(self) -> None:
@@ -838,7 +912,9 @@ def _tls_for_adapter(mode: TlsMode) -> str:
 
 def _params_fingerprint(request: ActionRequest) -> str:
     payload = json.dumps(
-        request.params.model_dump(by_alias=True, mode="json"), sort_keys=True, separators=(",", ":")
+        request.params.model_dump(by_alias=True, mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
     )
     return hashlib.sha256(payload.encode()).hexdigest()[:32]
 

@@ -23,7 +23,11 @@ from pathlib import Path
 from typing import Any
 
 from mainframe_gateway.auth.identity import Principal
-from mainframe_gateway.models.errors import AuthorizationError, ErrorCode, ValidationError
+from mainframe_gateway.models.errors import (
+    AuthorizationError,
+    ErrorCode,
+    ValidationError,
+)
 from mainframe_gateway.models.sessions import TlsMode
 
 
@@ -120,7 +124,8 @@ def load_policy(path: Path) -> PolicyDocument:
         ) from exc
     except json.JSONDecodeError as exc:
         raise ValidationError(
-            ErrorCode.INTERNAL_ERROR, f"destination policy at {path} is not valid JSON: {exc}"
+            ErrorCode.INTERNAL_ERROR,
+            f"destination policy at {path} is not valid JSON: {exc}",
         ) from exc
 
     version = str(raw.get("version") or "")
@@ -137,7 +142,8 @@ def load_policy(path: Path) -> PolicyDocument:
         target = _target_from(entry, index)
         if target.target_id in seen:
             raise ValidationError(
-                ErrorCode.INTERNAL_ERROR, f"duplicate targetId {target.target_id!r} in policy"
+                ErrorCode.INTERNAL_ERROR,
+                f"duplicate targetId {target.target_id!r} in policy",
             )
         seen.add(target.target_id)
         targets.append(target)

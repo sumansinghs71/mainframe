@@ -7,9 +7,8 @@ handler that has to remember to refuse.
 
 from __future__ import annotations
 
-from pydantic import Field
-
 from fastapi import APIRouter
+from pydantic import Field
 
 from mainframe_gateway.api.dependencies import ComponentsDep
 from mainframe_gateway.models.base import ApiModel
@@ -43,7 +42,7 @@ class DevTokenRequest(ApiModel):
 
 class DevTokenResponse(ApiModel):
     access_token: str
-    token_type: str = "Bearer"
+    token_type: str = "Bearer"  # noqa: S105 - the scheme name, not a secret
     expires_in: int
     scopes: list[str]
     warning: str = (

@@ -8,9 +8,10 @@ generated SDK.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -51,20 +52,49 @@ geometry.
 """.strip()
 
 
+async def _sweep_forever(parts: Components) -> None:
+    """Run the session sweep on a timer, for as long as the app is up.
+
+    Expiry, lost-worker detection and the quota those sessions hold are not
+    driven by request traffic: a session whose worker died is reclaimed here,
+    whether or not anybody ever asks about it again. The sweep is
+    idempotent, so a failure is logged and the next tick tries again rather
+    than taking the task down.
+    """
+    interval = parts.settings.session_sweep_interval_seconds
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            counts = await asyncio.to_thread(parts.manager.sweep)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOG.exception("session sweep failed; retrying in %ds", interval)
+            continue
+        if counts.get("expired") or counts.get("lost"):
+            LOG.info("session sweep expired=%d lost=%d", counts["expired"], counts["lost"])
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     parts: Components = app.state.components
     settings = parts.settings
     LOG.info(
-        "gateway starting mode=%s environment=%s role=%s targets=%d",
+        "gateway starting mode=%s environment=%s role=%s targets=%d sweep=%ds",
         settings.mode.value,
         settings.environment.value,
         settings.role,
         parts.targets.target_count,
+        settings.session_sweep_interval_seconds,
     )
+    sweeper = asyncio.create_task(_sweep_forever(parts), name="session-sweep")
+    app.state.sweeper = sweeper
     try:
         yield
     finally:
+        sweeper.cancel()
+        with suppress(asyncio.CancelledError):
+            await sweeper
         # Graceful shutdown: every worker is stopped and reaped. A worker left
         # behind holds a host connection nobody will ever close.
         LOG.info("gateway shutting down; stopping %d worker(s)", parts.supervisor.count)
@@ -80,7 +110,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description=DESCRIPTION,
         lifespan=lifespan,
         openapi_tags=[
-            {"name": "sessions", "description": "Create, inspect, act on and close sessions."},
+            {
+                "name": "sessions",
+                "description": "Create, inspect, act on and close sessions.",
+            },
             {"name": "capabilities", "description": "What this deployment supports."},
             {"name": "health", "description": "Liveness and readiness."},
             {"name": "development", "description": "Present only outside production."},

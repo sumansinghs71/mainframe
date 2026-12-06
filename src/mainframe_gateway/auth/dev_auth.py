@@ -20,7 +20,11 @@ import jwt
 
 from mainframe_gateway.auth.identity import Principal, _scopes_from
 from mainframe_gateway.config.settings import Environment, Settings
-from mainframe_gateway.models.errors import AuthenticationError, AuthorizationError, ErrorCode
+from mainframe_gateway.models.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    ErrorCode,
+)
 
 _ALGORITHM = "HS256"
 

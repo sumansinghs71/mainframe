@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-06T02:26:55Z",
+  "host": {
+    "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.13.12"
+  },
+  "claimLevels": {
+    "written": "the code exists",
+    "builds": "it imports and starts, and publishes the contract it serves",
+    "tested": "automated tests exercised it against a real socket or process",
+    "verified": "it ran against a real host operating system over TN3270"
+  },
+  "stages": [
+    {
+      "stage": "lint",
+      "status": "passed",
+      "proves": "style and a set of security lint rules",
+      "exitCode": 0,
+      "detail": "All checks passed!",
+      "durationSeconds": 0.08
+    },
+    {
+      "stage": "format",
+      "status": "passed",
+      "proves": "formatting is as committed",
+      "exitCode": 0,
+      "detail": "79 files already formatted",
+      "durationSeconds": 0.07
+    },
+    {
+      "stage": "typecheck",
+      "status": "passed",
+      "proves": "the shipped package type-checks under strict mode",
+      "exitCode": 0,
+      "detail": "Success: no issues found in 54 source files",
+      "durationSeconds": 0.71
+    },
+    {
+      "stage": "unit",
+      "status": "passed",
+      "proves": "coordinates, keys, lifecycle and framing in isolation",
+      "exitCode": 0,
+      "detail": "........................................................................ [ 98%]\n.                                                                        [100%]\n73 passed in 2.30s",
+      "durationSeconds": 4.55
+    },
+    {
+      "stage": "security",
+      "status": "passed",
+      "proves": "token verification, SSRF, DNS rebinding and destination policy refusals",
+      "exitCode": 0,
+      "detail": "..........................................                               [100%]\n42 passed in 3.54s",
+      "durationSeconds": 7.07
+    },
+    {
+      "stage": "protocol",
+      "status": "passed",
+      "proves": "the adapter against a real TN3270E socket -- not a real host",
+      "exitCode": 0,
+      "detail": "...............................                                          [100%]\n31 passed in 7.46s",
+      "durationSeconds": 9.89
+    },
+    {
+      "stage": "api",
+      "status": "passed",
+      "proves": "the REST surface end to end, through a worker process",
+      "exitCode": 0,
+      "detail": "........................                                                 [100%]\n=============================== warnings summary ===============================\ntests/api/test_session_endpoints.py::test_create_read_and_close\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n24 passed, 1 warning in 24.60s",
+      "durationSeconds": 26.25
+    },
+    {
+      "stage": "contract",
+      "status": "passed",
+      "proves": "the committed OpenAPI document is the one the application serves",
+      "exitCode": 0,
+      "detail": "...............                                                          [100%]\n15 passed in 2.33s",
+      "durationSeconds": 3.64
+    },
+    {
+      "stage": "resilience",
+      "status": "passed",
+      "proves": "killed workers, expired leases, fencing and unknown outcomes",
+      "exitCode": 0,
+      "detail": "............                                                             [100%]\n=============================== warnings summary ===============================\ntests/resilience/test_worker_failures.py::test_a_session_is_one_worker_and_the_worker_is_a_real_process\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n12 passed, 1 warning in 14.50s",
+      "durationSeconds": 15.93
+    },
+    {
+      "stage": "concurrency",
+      "status": "passed",
+      "proves": "serial execution per session and independence between sessions",
+      "exitCode": 0,
+      "detail": ".......                                                                  [100%]\n=============================== warnings summary ===============================\ntests/concurrency/test_serialization.py::test_concurrent_typing_into_one_session_does_not_interleave\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n7 passed, 1 warning in 10.37s",
+      "durationSeconds": 11.45
+    },
+    {
+      "stage": "integration",
+      "status": "not_executed",
+      "proves": "a real host operating system over TN3270",
+      "exitCode": 3,
+      "detail": "FAIL cannot connect to 127.0.0.1:3270: [Errno 61] Connection refused",
+      "durationSeconds": 0.1
+    }
+  ],
+  "releaseGates": {
+    "phase1_foundation": {
+      "met": true,
+      "stages": {
+        "lint": "passed",
+        "format": "passed",
+        "typecheck": "passed",
+        "unit": "passed",
+        "api": "passed",
+        "contract": "passed"
+      }
+    },
+    "phase2_real_terminal_execution": {
+      "met": false,
+      "stages": {
+        "integration": "not_executed"
+      }
+    },
+    "phase3_security": {
+      "met": true,
+      "stages": {
+        "security": "passed"
+      }
+    },
+    "phase4_reliability_and_state": {
+      "met": true,
+      "stages": {
+        "resilience": "passed",
+        "concurrency": "passed"
+      }
+    }
+  },
+  "summary": {
+    "passed": 10,
+    "failed": 0,
+    "notExecuted": 1
+  },
+  "highestClaimSupported": "tested (no real host has been reached; see the integration stage)"
+}

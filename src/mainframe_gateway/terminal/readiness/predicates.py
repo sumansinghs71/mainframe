@@ -37,7 +37,11 @@ class Observation:
 
 
 class Predicate(Protocol):
-    name: str
+    # A read-only property, not a settable attribute: the implementations are
+    # frozen dataclasses, and a Protocol asking for a settable `name` is one
+    # none of them satisfies.
+    @property
+    def name(self) -> str: ...
 
     def satisfied(self, observation: Observation) -> bool: ...
 
@@ -56,8 +60,7 @@ class _KeyboardUnlocked:
 
     def satisfied(self, observation: Observation) -> bool:
         return (
-            observation.screen is not None
-            and observation.screen.keyboard is KeyboardState.UNLOCKED
+            observation.screen is not None and observation.screen.keyboard is KeyboardState.UNLOCKED
         )
 
 
@@ -147,7 +150,8 @@ def build(predicate: WaitPredicate, *, current_version: int) -> Predicate:
         case WaitPredicateKind.SCREEN_FINGERPRINT:
             if not predicate.fingerprint:
                 raise ValidationError(
-                    ErrorCode.INVALID_REQUEST, "screenFingerprint predicate requires a fingerprint"
+                    ErrorCode.INVALID_REQUEST,
+                    "screenFingerprint predicate requires a fingerprint",
                 )
             return _Fingerprint(expected=predicate.fingerprint)
         case WaitPredicateKind.FIELD_AVAILABLE:

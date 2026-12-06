@@ -20,3 +20,9 @@ lab/hercules/.state/
 
 # Test and verification output. The report itself IS committed; its scratch is not.
 .verification-scratch/
+
+# TNZ writes this itself when TNZ_LOGGING is unset. The adapter sets it to
+# the empty string so the library installs no file handler, but a stray run
+# with a different environment must not be committable.
+tnz.log
+**/tnz.log

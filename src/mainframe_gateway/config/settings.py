@@ -32,6 +32,27 @@ class Environment(StrEnum):
     PRODUCTION = "production"
 
 
+#: The asymmetric JWA signature algorithms this gateway will accept, by exact
+#: name. A prefix test is not enough: "RSA" starts with "RS" and is not an
+#: algorithm, and a typo that passes a prefix check would be configured
+#: silently and then fail on every token.
+APPROVED_ALGORITHMS: frozenset[str] = frozenset(
+    {
+        "RS256",
+        "RS384",
+        "RS512",
+        "PS256",
+        "PS384",
+        "PS512",
+        "ES256",
+        "ES256K",
+        "ES384",
+        "ES512",
+        "EDDSA",
+    }
+)
+
+
 class WorkerIsolation(StrEnum):
     SUBPROCESS = "subprocess"
     """One supervised OS process per session. The only implemented mode."""
@@ -86,17 +107,20 @@ class Settings(BaseSettings):
 
     # --- authorization ------------------------------------------------------
     policy_file: Path | None = Field(
-        default=None, description="Destination and action policy document. Required in production."
+        default=None,
+        description="Destination and action policy document. Required in production.",
     )
     allow_raw_target_descriptor: bool = Field(
         default=False,
-        description="Permit caller-supplied host/port. Forced off in production unless explicitly overridden per integration.",
+        description="Permit caller-supplied host/port. Forced off in production unless "
+        "explicitly overridden per integration.",
     )
 
     # --- network egress controls -------------------------------------------
     allow_private_destinations: bool = Field(
         default=False,
-        description="Permit RFC1918/loopback destinations. Needed for the local lab, refused in production.",
+        description="Permit RFC1918/loopback destinations. Needed for the local lab, "
+        "refused in production.",
     )
     blocked_cidrs: tuple[str, ...] = Field(
         default=(
@@ -112,7 +136,8 @@ class Settings(BaseSettings):
     default_device_type: str = "IBM-3278-2-E"
     default_code_page: str = Field(
         default="cp037",
-        description="Pinned explicitly: the library picks a different one from the locale if left alone.",
+        description="Pinned explicitly: the library picks a different one from the "
+        "locale if left alone.",
     )
     terminal_adapter: str = "tnz"
     connect_timeout_ms: int = Field(default=15_000, ge=100, le=120_000)
@@ -121,7 +146,8 @@ class Settings(BaseSettings):
     screen_poll_interval_ms: int = Field(default=50, ge=10, le=1_000)
     enable_mnemonic_parsing: bool = Field(
         default=False,
-        description="Interpret [Enter]-style tokens in a dedicated field. Off by default, never applied to sendText.",
+        description="Interpret [Enter]-style tokens in a dedicated field. Off by "
+        "default, never applied to sendText.",
     )
 
     # --- sessions and workers ----------------------------------------------
@@ -138,6 +164,16 @@ class Settings(BaseSettings):
     session_idle_timeout_seconds: int = Field(default=600, ge=10)
     session_lease_seconds: int = Field(default=30, ge=5, le=600)
     heartbeat_interval_seconds: int = Field(default=10, ge=1, le=300)
+    session_sweep_interval_seconds: int = Field(
+        default=15,
+        ge=1,
+        le=300,
+        description=(
+            "How often the background sweep expires sessions, reclaims dead workers "
+            "and releases their quota. Nothing else drives expiry: without the sweep "
+            "an idle timeout fires only if some request happens to touch that session."
+        ),
+    )
     max_connection_attempts: int = Field(default=2, ge=1, le=10)
 
     # --- storage and coordination ------------------------------------------
@@ -176,8 +212,11 @@ class Settings(BaseSettings):
                     f"symmetric algorithm {alg} is refused: it enables key-confusion "
                     "attacks against a resource server that also accepts RS/ES"
                 )
-            if not alg.startswith(("RS", "ES", "PS")):
-                raise ValueError(f"unapproved signature algorithm {alg}")
+            if alg not in APPROVED_ALGORITHMS:
+                raise ValueError(
+                    f"unapproved signature algorithm {alg}; approved: "
+                    + ", ".join(sorted(APPROVED_ALGORITHMS))
+                )
         return normalized
 
     @field_validator("role")
@@ -201,7 +240,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _coherent(self) -> Settings:
         if self.mode is DeploymentMode.DISTRIBUTED and not self.database_url:
-            raise ValueError("distributed mode requires MFG_DATABASE_URL for durable session metadata")
+            raise ValueError(
+                "distributed mode requires MFG_DATABASE_URL for durable session metadata"
+            )
         if self.dev_auth_enabled and not self.dev_auth_secret:
             raise ValueError("dev_auth_enabled requires MFG_DEV_AUTH_SECRET")
         if self.audit_sink == "file" and self.audit_file is None:
@@ -234,7 +275,8 @@ class Settings(BaseSettings):
 
         if self.dev_auth_enabled:
             problems.append(
-                "dev_auth_enabled is on: development tokens are accepted. Set MFG_DEV_AUTH_ENABLED=false."
+                "dev_auth_enabled is on: development tokens are accepted. Set "
+                "MFG_DEV_AUTH_ENABLED=false."
             )
         if not self.oidc_issuer:
             problems.append("oidc_issuer is unset: no token issuer would be verified.")
@@ -243,12 +285,19 @@ class Settings(BaseSettings):
                 "oidc_jwks_url is unset: signing keys would have to come from the token itself."
             )
         if not self.oidc_audience:
-            problems.append("oidc_audience is unset: a token minted for any other service would pass.")
+            problems.append(
+                "oidc_audience is unset: a token minted for any other service would pass."
+            )
         if not self.oidc_required_scopes:
-            problems.append("oidc_required_scopes is empty: any authenticated token would be enough.")
+            problems.append(
+                "oidc_required_scopes is empty: any authenticated token would be enough."
+            )
         if self.policy_file is None:
             problems.append(
                 "policy_file is unset: there would be no approved destination list, and "
+                ""
+                ""
+                ""
                 "deny-by-default would have nothing to allow."
             )
         if self.allow_raw_target_descriptor:
@@ -257,7 +306,8 @@ class Settings(BaseSettings):
             )
         if self.allow_private_destinations:
             problems.append(
-                "allow_private_destinations is on: loopback and RFC1918 destinations would be reachable."
+                "allow_private_destinations is on: loopback and RFC1918 destinations "
+                "would be reachable."
             )
         if not self.redact_screens_in_logs:
             problems.append("redact_screens_in_logs is off: host screen contents would reach logs.")
@@ -265,7 +315,8 @@ class Settings(BaseSettings):
             problems.append("audit_sink=none: authorization decisions would not be recorded.")
         if self.mode is DeploymentMode.STANDALONE:
             problems.append(
-                "mode=standalone has a non-durable in-memory registry; use distributed in production."
+                "mode=standalone has a non-durable in-memory registry; use distributed "
+                "in production."
             )
         return problems
 

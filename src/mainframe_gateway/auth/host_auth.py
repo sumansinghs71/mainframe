@@ -74,8 +74,10 @@ class UnconfiguredHostAuth:
         return HostAuthResult(
             outcome=HostAuthOutcome.NOT_CONFIGURED,
             detail=(
-                "no host-authentication provider is configured; the session has a terminal "
-                "connection and no application logon. Drive the host's own sign-on screens "
+                "no host-authentication provider is configured; the session has a "
+                "terminal "
+                "connection and no application logon. Drive the host's own sign-on "
+                "screens "
                 "through actions, or configure a provider."
             ),
         )

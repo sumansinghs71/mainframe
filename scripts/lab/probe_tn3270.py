@@ -37,17 +37,17 @@ def probe(host: str, port: int, timeout: float) -> int:
             try:
                 data = sock.recv(256)
             except TimeoutError:
-                print(  # noqa: T201
+                print(
                     f"FAIL {host}:{port} accepted a connection and sent nothing within "
                     f"{timeout}s. A port being open is not a TN3270 server."
                 )
                 return 1
     except OSError as exc:
-        print(f"FAIL cannot connect to {host}:{port}: {exc}")  # noqa: T201
+        print(f"FAIL cannot connect to {host}:{port}: {exc}")
         return 1
 
     if not data:
-        print(f"FAIL {host}:{port} closed the connection immediately.")  # noqa: T201
+        print(f"FAIL {host}:{port} closed the connection immediately.")
         return 1
 
     options: list[str] = []
@@ -60,7 +60,9 @@ def probe(host: str, port: int, timeout: float) -> int:
             break
         command = data[index + 1]
         if command in (DO, WILL) and index + 2 < len(data):
-            options.append(f"{'DO' if command == DO else 'WILL'} {NAMES.get(data[index + 2], data[index + 2])}")
+            options.append(
+                f"{'DO' if command == DO else 'WILL'} {NAMES.get(data[index + 2], data[index + 2])}"
+            )
             index += 3
             continue
         if command == SB:
@@ -68,13 +70,11 @@ def probe(host: str, port: int, timeout: float) -> int:
         index += 2
 
     if not options:
-        print(  # noqa: T201
-            f"FAIL {host}:{port} answered with {data[:32]!r}, which is not telnet negotiation."
-        )
+        print(f"FAIL {host}:{port} answered with {data[:32]!r}, which is not telnet negotiation.")
         return 1
 
     tn3270e = any("TN3270E" in o for o in options)
-    print(  # noqa: T201
+    print(
         f"OK {host}:{port} is negotiating telnet: {', '.join(options)}"
         + ("  [TN3270E offered]" if tn3270e else "  [plain TN3270]")
     )

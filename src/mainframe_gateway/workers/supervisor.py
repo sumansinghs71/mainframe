@@ -27,11 +27,14 @@ The rules this module enforces:
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import queue
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -82,9 +85,14 @@ class WorkerHandle:
         process: subprocess.Popen[bytes],
         max_frame_bytes: int,
         shutdown_grace_ms: int,
+        workdir: str | None = None,
     ) -> None:
         self.session_id = session_id
         self._process = process
+        #: The private working directory this worker was given, removed when
+        #: the process is reaped. None only in tests that build a handle by
+        #: hand.
+        self._workdir = workdir
         self._max_frame_bytes = max_frame_bytes
         self._shutdown_grace = shutdown_grace_ms / 1000.0
         self._lock = threading.Lock()
@@ -132,9 +140,7 @@ class WorkerHandle:
         finally:
             self._closed.set()
             self._inbox.put(
-                WorkerTerminated(
-                    f"worker for session {self.session_id} closed its output stream"
-                )
+                WorkerTerminated(f"worker for session {self.session_id} closed its output stream")
             )
 
     # --------------------------------------------------------------- requests
@@ -229,17 +235,19 @@ class WorkerHandle:
         if self._process.poll() is not None:
             self._drain()
             return
+        # Best effort: a worker that is wedged, already dying or no longer
+        # reading its pipe cannot answer, and the two-stage kill below is what
+        # actually ends it. The reason is logged at debug rather than raised,
+        # because failing to close politely must not stop the close.
         try:
             self.request(Operation.SHUTDOWN, timeout_ms=1_000)
-        except Exception:  # noqa: BLE001 - a dying worker need not answer
-            pass
+        except Exception as exc:  # nothing here may prevent the kill below
+            LOG.debug("worker %d did not acknowledge shutdown: %s", self._process.pid, exc)
 
         stdin = self._process.stdin
         if stdin is not None:
-            try:
+            with contextlib.suppress(OSError):
                 stdin.close()
-            except OSError:
-                pass
 
         try:
             self._process.wait(timeout=self._shutdown_grace)
@@ -258,10 +266,14 @@ class WorkerHandle:
     def _drain(self) -> None:
         for stream in (self._process.stdout, self._process.stderr):
             if stream is not None:
-                try:
+                with contextlib.suppress(OSError):
                     stream.close()
-                except OSError:
-                    pass
+        if self._workdir is not None:
+            # Created by spawn() under the system temporary directory, and
+            # removed here so a crashed or forgotten worker does not leave one
+            # behind for every session the process ever opened.
+            shutil.rmtree(self._workdir, ignore_errors=True)
+            self._workdir = None
 
     def read_diagnostics(self, limit: int = 4096) -> str:
         """Read what the worker said on stderr, for a failure report."""
@@ -326,7 +338,23 @@ class WorkerSupervisor:
             # page from the environment. The adapter sets both explicitly, and
             # this is the belt to that braces.
             "SESSION_PS_SIZE": "24x80",
+            # Empty, not unset. Unset makes TNZ load its bundled logging.json,
+            # which installs a logging.FileHandler on "tnz.log" in the working
+            # directory -- a file written by the library, outside this
+            # gateway's logging configuration and outside its redaction. An
+            # empty value is the library's own documented way to install no
+            # handler at all; the worker's stderr handler then carries
+            # everything the "tnz" logger emits.
+            "TNZ_LOGGING": "",
         }
+
+        # A private, empty working directory, not the repository root it used
+        # to inherit. A worker has no business reading or writing anything in
+        # the project tree, and a library that writes a relative path -- which
+        # the terminal library does, given the chance -- should land somewhere
+        # that is thrown away with the session. Imports are unaffected:
+        # PYTHONPATH above is explicit.
+        workdir = tempfile.mkdtemp(prefix="mfg-worker-")
 
         try:
             process = subprocess.Popen(  # noqa: S603 - explicit argv, no shell
@@ -335,11 +363,12 @@ class WorkerSupervisor:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
-                cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+                cwd=workdir,
                 close_fds=True,
                 start_new_session=True,
             )
         except OSError as exc:
+            shutil.rmtree(workdir, ignore_errors=True)
             raise WorkerUnavailable(f"cannot start a terminal worker: {exc}") from exc
 
         handle = WorkerHandle(
@@ -347,12 +376,11 @@ class WorkerSupervisor:
             process=process,
             max_frame_bytes=settings.worker_max_message_bytes,
             shutdown_grace_ms=settings.worker_shutdown_grace_ms,
+            workdir=workdir,
         )
 
         try:
-            response = handle.request(
-                Operation.PING, timeout_ms=settings.worker_startup_timeout_ms
-            )
+            response = handle.request(Operation.PING, timeout_ms=settings.worker_startup_timeout_ms)
         except Exception as exc:
             diagnostics = handle.read_diagnostics()
             handle.terminate()
@@ -363,7 +391,9 @@ class WorkerSupervisor:
 
         if not response.ok:
             handle.terminate()
-            raise WorkerUnavailable(f"terminal worker rejected its first request: {response.error_message}")
+            raise WorkerUnavailable(
+                f"terminal worker rejected its first request: {response.error_message}"
+            )
 
         with self._lock:
             self._workers[session_id] = handle

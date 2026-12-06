@@ -17,7 +17,10 @@ SESSIONS_ACTIVE = Gauge(
     "mfg_sessions_active", "Sessions not in a terminal state.", registry=REGISTRY
 )
 SESSIONS_BY_STATE = Gauge(
-    "mfg_sessions_by_state", "Sessions by lifecycle state.", ["state"], registry=REGISTRY
+    "mfg_sessions_by_state",
+    "Sessions by lifecycle state.",
+    ["state"],
+    registry=REGISTRY,
 )
 SESSION_CREATE_SECONDS = Histogram(
     "mfg_session_create_seconds",
@@ -42,10 +45,15 @@ WORKER_CRASHES = Counter(
     "mfg_worker_crashes_total", "Workers that exited unexpectedly.", registry=REGISTRY
 )
 HOST_DISCONNECTS = Counter(
-    "mfg_host_disconnects_total", "Terminal connections lost by the host.", registry=REGISTRY
+    "mfg_host_disconnects_total",
+    "Terminal connections lost by the host.",
+    registry=REGISTRY,
 )
 ACTION_TIMEOUTS = Counter(
-    "mfg_action_timeouts_total", "Actions that hit their deadline.", ["kind"], registry=REGISTRY
+    "mfg_action_timeouts_total",
+    "Actions that hit their deadline.",
+    ["kind"],
+    registry=REGISTRY,
 )
 UNKNOWN_OUTCOMES = Counter(
     "mfg_unknown_outcomes_total",
@@ -68,5 +76,7 @@ AUTHORIZATION_DENIALS = Counter(
     registry=REGISTRY,
 )
 CLEANUP_FAILURES = Counter(
-    "mfg_cleanup_failures_total", "Resources that could not be released.", registry=REGISTRY
+    "mfg_cleanup_failures_total",
+    "Resources that could not be released.",
+    registry=REGISTRY,
 )

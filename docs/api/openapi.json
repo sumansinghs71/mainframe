@@ -1635,6 +1635,18 @@
             "title": "Expiresat",
             "type": "string"
           },
+          "failureReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the session reached LOST or FAILED. Reported because the state alone is not actionable: a dead worker, an expired lease and a host that hung up all read as LOST, and they call for different responses.",
+            "title": "Failurereason"
+          },
           "idleExpiresAt": {
             "anyOf": [
               {
@@ -1931,7 +1943,7 @@
             "title": "Secure",
             "type": "boolean"
           },
-          "tn3270E": {
+          "tn3270e": {
             "description": "True when TN3270E was negotiated, not merely requested.",
             "title": "Tn3270E",
             "type": "boolean"
@@ -1940,7 +1952,7 @@
         "required": [
           "deviceType",
           "requestedDeviceType",
-          "tn3270E",
+          "tn3270e",
           "geometry",
           "alternateGeometry",
           "codePage",
@@ -2241,6 +2253,13 @@
         "title": "WaitPredicateKind",
         "type": "string"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "An OAuth 2.0 / OIDC access token. The gateway verifies it as a resource server against its configured issuer and JWKS; it never takes a key location from the token. This token authenticates the caller to the gateway and is not a mainframe credential.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -2298,24 +2317,6 @@
       "get": {
         "description": "Read from the running configuration and the installed terminal library, so a device type is advertised only if the adapter will request it. Whether a given host accepts one is reported per session, after negotiation. targets lists only destinations this caller is authorized for, without hostnames.",
         "operationId": "capabilities_v1_mainframe_capabilities_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -2327,17 +2328,112 @@
             },
             "description": "Successful Response"
           },
-          "422": {
+          "400": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "What this deployment can do",
         "tags": [
           "capabilities"
@@ -2348,24 +2444,6 @@
       "post": {
         "description": "Opens a TN3270/TN3270E session against an authorized destination. The response separates gatewayAuthenticated from hostAuthenticated: a connected socket is not an application logon. Pass clientSessionId to make creation idempotent; it is a correlation id and never the authoritative session id.",
         "operationId": "create_session_v1_mainframe_sessions_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2437,6 +2515,16 @@
             },
             "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2467,6 +2555,16 @@
             },
             "description": "The host or the worker failed"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
           "504": {
             "content": {
               "application/json": {
@@ -2478,6 +2576,11 @@
             "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create a terminal session",
         "tags": [
           "sessions"
@@ -2502,22 +2605,6 @@
               "title": "Sessionid",
               "type": "string"
             }
-          },
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
           }
         ],
         "responses": {
@@ -2581,6 +2668,16 @@
             },
             "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2611,6 +2708,16 @@
             },
             "description": "The host or the worker failed"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
           "504": {
             "content": {
               "application/json": {
@@ -2622,6 +2729,11 @@
             "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Close a session",
         "tags": [
           "sessions"
@@ -2644,22 +2756,6 @@
               "title": "Sessionid",
               "type": "string"
             }
-          },
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
           }
         ],
         "responses": {
@@ -2723,6 +2819,16 @@
             },
             "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2753,6 +2859,16 @@
             },
             "description": "The host or the worker failed"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
           "504": {
             "content": {
               "application/json": {
@@ -2764,6 +2880,11 @@
             "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Inspect a session",
         "tags": [
           "sessions"
@@ -2787,22 +2908,6 @@
               "pattern": "^[A-Za-z0-9_\\-]+$",
               "title": "Sessionid",
               "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -2877,6 +2982,16 @@
             },
             "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2907,6 +3022,16 @@
             },
             "description": "The host or the worker failed"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
           "504": {
             "content": {
               "application/json": {
@@ -2918,6 +3043,11 @@
             "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Execute one terminal action",
         "tags": [
           "sessions"
@@ -2961,22 +3091,6 @@
               "default": false,
               "title": "Includerendering",
               "type": "boolean"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
             }
           }
         ],
@@ -3041,6 +3155,16 @@
             },
             "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3071,6 +3195,16 @@
             },
             "description": "The host or the worker failed"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A required dependency is unavailable"
+          },
           "504": {
             "content": {
               "application/json": {
@@ -3082,6 +3216,11 @@
             "description": "A deadline passed"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Read the current screen",
         "tags": [
           "sessions"

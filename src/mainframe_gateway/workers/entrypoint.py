@@ -15,13 +15,14 @@ warning.
 from __future__ import annotations
 
 import argparse
-import datetime as _dt
 import json
 import logging
 import os
 import resource
 import sys
 from typing import Any
+
+from pydantic import TypeAdapter
 
 from mainframe_gateway.actions.engine import ActionEngine
 from mainframe_gateway.models.actions import ActionParams
@@ -84,7 +85,7 @@ def _apply_limits(*, memory_mb: int, cpu_seconds: int, open_files: int = 64) -> 
         if constant is None:
             continue
         try:
-            soft, hard = resource.getrlimit(constant)
+            _soft, hard = resource.getrlimit(constant)
             if name == "RLIMIT_NPROC":
                 # A terminal worker forks nothing. Setting this to its current
                 # soft value would be a no-op, so leave it where the parent
@@ -94,6 +95,12 @@ def _apply_limits(*, memory_mb: int, cpu_seconds: int, open_files: int = 64) -> 
             resource.setrlimit(constant, (target, hard))
         except (ValueError, OSError) as exc:
             LOG.warning("could not apply %s: %s", name, exc)
+
+
+#: The action parameter union, compiled once. ``ActionParams`` is a
+#: ``X | Y | ...`` union rather than a class, which is why this is annotated
+#: as TypeAdapter[Any]: the adapter returns the matching member.
+_ACTION_PARAMS: TypeAdapter[Any] = TypeAdapter(ActionParams)  # type: ignore[arg-type]
 
 
 class Worker:
@@ -191,7 +198,7 @@ class Worker:
         """Every connection has an explicit cleanup path, and this is it."""
         try:
             self._adapter.disconnect()
-        except Exception:  # noqa: BLE001 - shutdown must not raise
+        except Exception:
             LOG.exception("adapter cleanup failed")
 
     # ---------------------------------------------------------------- handlers
@@ -226,10 +233,15 @@ class Worker:
             return self._fail(request, ErrorCode.HOST_DISCONNECTED, str(exc))
         except TerminalAdapterError as exc:
             return self._fail(request, ErrorCode.INTERNAL_ERROR, str(exc))
-        except Exception as exc:  # noqa: BLE001 - a worker never dies silently
+        except Exception as exc:
             LOG.exception("unhandled worker error")
             return self._fail(request, ErrorCode.INTERNAL_ERROR, f"{type(exc).__name__}: {exc}")
-        return self._fail(request, ErrorCode.NOT_IMPLEMENTED, "unhandled operation")
+        # No fallback arm, deliberately. ``Request.from_json`` builds
+        # ``operation`` through ``Operation(...)``, so a name this worker does
+        # not know is rejected while the frame is parsed, not here; and the
+        # match above is exhaustive over the enumeration, which the type
+        # checker enforces. Adding a member without a case is a type error
+        # rather than a branch that returns NOT_IMPLEMENTED at runtime.
 
     def _connect(self, request: Request) -> Response:
         if self._connected:
@@ -238,7 +250,8 @@ class Worker:
             )
         params = request.params
         geometry = Geometry(
-            rows=int(params["geometry"]["rows"]), columns=int(params["geometry"]["columns"])
+            rows=int(params["geometry"]["rows"]),
+            columns=int(params["geometry"]["columns"]),
         )
         spec = ConnectionSpec(
             host=str(params["host"]),
@@ -299,10 +312,11 @@ class Worker:
         )
 
     def _execute(self, request: Request) -> Response:
-        from pydantic import TypeAdapter
-
-        adapter: TypeAdapter[Any] = TypeAdapter(ActionParams)
-        params = adapter.validate_python(request.params)
+        # Validated here, in the worker, and not only at the API boundary. The
+        # worker is the thing that touches the terminal, and it does not trust
+        # its parent to have checked: a malformed params object is a protocol
+        # error, not an action.
+        params = _ACTION_PARAMS.validate_python(request.params)
         outcome = self._engine.execute(
             params,
             timeout_ms=request.deadline_ms,
@@ -341,7 +355,10 @@ class Worker:
 
     def _ok(self, request: Request, result: dict[str, Any]) -> Response:
         return Response(
-            request_id=request.request_id, session_id=self.session_id, ok=True, result=result
+            request_id=request.request_id,
+            session_id=self.session_id,
+            ok=True,
+            result=result,
         )
 
     def _fail(self, request: Request, code: ErrorCode, message: str) -> Response:
