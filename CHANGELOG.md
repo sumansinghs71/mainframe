@@ -82,6 +82,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **A session creation that hung blocked its `clientSessionId` for the life of
+  the process.** The per-tenant, per-`clientSessionId` lock that stops two
+  terminals being opened for one logical request had no timeout, and the work
+  inside it can outlast its own `connectTimeoutMs`. Measured before the fix: a
+  stale id still waiting at 70 s while a fresh one answered in 0.4 s. The lock
+  is now acquired with a budget of the effective connect timeout plus five
+  seconds; a creation that cannot get it is refused **409 `SESSION_BUSY`**,
+  `retrySafe: true`, with a message naming the id and the budget. Measured
+  after: the waiter answered in 6.02 s where it had waited with no end.
+- **A connect that never completed was reported as `ACTION_TIMEOUT` with
+  `ambiguous: true`.** The worker supervisor used one error code for every
+  unanswered request, so a session that never reached the host told its caller
+  the host might have acted on it — the one thing `ambiguous` exists to say,
+  said wrongly. A `CONNECT` operation that times out is now `CONNECT_TIMEOUT`,
+  `ambiguous: false`. Both halves are pinned by
+  `tests/resilience/test_creation_contention.py`, which failed on all three
+  tests before the fix, and both were then measured against the running
+  gateway.
 - **`tls: required` accepted a certificate issued for the wrong hostname.**
   The terminal library sets `check_hostname` from `SESSION_SSL_VERIFY`, which
   nothing was setting, so verification stopped at the chain. Established by

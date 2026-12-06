@@ -25,6 +25,8 @@ passed, 0 failed, 0 not executed**, and all five release gates MET.
 |---|---|---|---|
 | Session create / read / close over REST | **tested** | `tests/api` | Through a real worker process and a real socket |
 | Idempotent creation on `clientSessionId` | **tested** | `tests/api`, `tests/concurrency` | Including four concurrent creates with one id |
+| A creation waiting on another with the same id is refused, not hung | **tested** | `tests/resilience/test_creation_contention.py` | Against a listener that accepts and says nothing. The lock budget is the connect timeout plus 5 s; over it, 409 `SESSION_BUSY`. Measured against the running gateway too: refused in 6.02 s |
+| A connect that never completes is `CONNECT_TIMEOUT`, not `ACTION_TIMEOUT` | **tested** | `tests/resilience/test_creation_contention.py` | `ambiguous: false`. It reported `ambiguous: true` before the fix, which claims the host may have acted on a session that never connected |
 | Opaque server-generated session id | **tested** | `tests/api` | Asserted distinct from the client's correlation id |
 | Gateway vs host authentication reported separately | **tested** | `tests/api` | `hostAuthenticated: false` with no provider configured |
 | One-based coordinates, validated against negotiated geometry | **tested** | `tests/unit/test_coordinates.py`, `tests/api` | Hypothesis round-trip over the whole buffer |

@@ -162,8 +162,42 @@ class SessionManager:
         """
         if not request.client_session_id:
             return self._create(request, principal)
-        with self._creation_lock(principal.tenant, request.client_session_id):
+
+        lock = self._creation_lock(principal.tenant, request.client_session_id)
+        # Bounded, and this is the whole point of the argument. The lock is
+        # what stops two concurrent requests with one correlation id opening
+        # two terminals for one logical request, so it has to be held across
+        # "find, then make". But the work inside it can outlast the caller's
+        # own connectTimeoutMs -- a host that accepts the socket, negotiates,
+        # and then never assigns a terminal is the measured case -- and an
+        # unbounded wait turns that into a request with no reply at all.
+        # A caller can act on 409 SESSION_BUSY. It cannot act on a hang.
+        budget = self._creation_lock_timeout(request)
+        if not lock.acquire(timeout=budget):
+            metrics.CREATION_CONTENTION.inc()
+            raise GatewayError(
+                ErrorCode.SESSION_BUSY,
+                f"another session creation for clientSessionId "
+                f"{request.client_session_id!r} is still in progress and did not "
+                f"finish within {int(budget * 1000)} ms; retry, or use a new "
+                f"clientSessionId if that one's session is not wanted",
+                http_status=409,
+            )
+        try:
             return self._create(request, principal)
+        finally:
+            lock.release()
+
+    def _creation_lock_timeout(self, request: CreateSessionRequest) -> float:
+        """How long to wait for another creation with the same correlation id.
+
+        The caller's own connect budget, plus the headroom the worker call
+        already allows itself, plus a little for the cleanup a failed creation
+        performs. Derived rather than a constant, so a caller that asked for a
+        short connect is not parked for a long one.
+        """
+        connect_ms = min(request.options.connect_timeout_ms, self._settings.connect_timeout_ms)
+        return max(connect_ms / 1000.0 + 5.0, 1.0)
 
     def _create(self, request: CreateSessionRequest, principal: Principal) -> SessionResource:
         started = time.monotonic()

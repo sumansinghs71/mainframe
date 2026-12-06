@@ -87,16 +87,21 @@ the spec:
   same lab. Clear on a fresh session produces the panel, and without it
   `fillField` has nothing to fill and answers `404 FIELD_NOT_FOUND`.
 
-## One thing it works around
+## One defect it found
 
 The create request has a pre-request script that mints a fresh
-`clientSessionId` each run. That is not tidiness: a `clientSessionId` whose
-earlier creation never completed makes **every later creation with that id
-block with no reply at all**, because the per-correlation-id lock has no
-timeout. It is a real defect in the gateway, found by running this collection
-twice, and it is recorded in the known limitations in
-`docs/operations/DEPLOYMENT.md`. If a create ever hangs, use a new id — or
-restart the gateway, which is what clears it.
+`clientSessionId` each run. That started as a workaround: a `clientSessionId`
+whose earlier creation never completed made **every later creation with that
+id block with no reply at all**, because the per-correlation-id lock had no
+timeout. Found by running this collection twice — the second run reused the
+first run's id. It is fixed; the lock now has a budget and a creation that
+cannot get it is refused `409 SESSION_BUSY`, which the collection's
+**refusals** folder does not try to provoke, because provoking it needs two
+requests in flight at once.
+
+The fresh id per run stays, for a different reason: it keeps a run from
+adopting a session an earlier run left open, so each run creates one and the
+cleanup folder deletes it.
 
 ## Checking the collection still works
 

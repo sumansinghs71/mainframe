@@ -75,6 +75,14 @@ AUTHORIZATION_DENIALS = Counter(
     ["reason"],
     registry=REGISTRY,
 )
+CREATION_CONTENTION = Counter(
+    "mfg_session_creation_contention_total",
+    "Creations refused because another with the same clientSessionId was in "
+    "progress. Deliberately not counted as an authorization denial: it is "
+    "contention, not policy, and burying it in a security signal is how a "
+    "clients-retrying-badly problem comes to look like an attack.",
+    registry=REGISTRY,
+)
 CLEANUP_FAILURES = Counter(
     "mfg_cleanup_failures_total",
     "Resources that could not be released.",

@@ -206,8 +206,16 @@ class WorkerHandle:
             while True:
                 remaining = ends_at - time.monotonic()
                 if remaining <= 0:
+                    # ACTION_TIMEOUT is in AMBIGUOUS_CODES, which is right for
+                    # an action: once an AID is on the wire, "we did not see a
+                    # reply" is not evidence the host did not act. A CONNECT
+                    # that never answered is the opposite -- there is no
+                    # terminal, so nothing was transmitted on one -- and
+                    # reporting it as ambiguous sends a caller to reconcile a
+                    # session that never existed.
+                    connecting = request.operation is Operation.CONNECT
                     raise TerminalError(
-                        ErrorCode.ACTION_TIMEOUT,
+                        ErrorCode.CONNECT_TIMEOUT if connecting else ErrorCode.ACTION_TIMEOUT,
                         f"worker did not answer within {int(budget * 1000)} ms",
                         http_status=504,
                     )

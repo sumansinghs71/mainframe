@@ -448,7 +448,7 @@ passed=12 failed=0 notExecuted=0
 highest claim supported: verified
 ```
 
-244 tests: 78 unit, 25 api, 15 contract, 48 security, 12 resilience, 7
+247 tests: 78 unit, 25 api, 15 contract, 48 security, 15 resilience, 7
 concurrency, 31 protocol, 21 real-host, 7 TLS-to-a-host. Without the lab the
 last two report `not_executed`, two gates go back to NOT MET, and the highest
 supported claim drops to `tested` — which is what a clone sees, because this
