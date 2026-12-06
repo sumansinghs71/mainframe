@@ -1,0 +1,92 @@
+{
+  // Run and debug configurations for the gateway.
+  //
+  // The one that matters is "subProcess": the gateway spawns ONE WORKER
+  // PROCESS PER SESSION --
+  //
+  //   subprocess.Popen([sys.executable, "-m",
+  //                     "mainframe_gateway.workers.entrypoint", ...])
+  //
+  // -- and everything that touches a terminal (the TNZ adapter, telnet
+  // negotiation, EBCDIC decoding, the 3270 datastream) runs in that child, not
+  // in the process VS Code started. With subProcess false, a breakpoint in
+  // terminal/adapters/tnz_adapter.py never fires and the code looks unreached.
+  // It is true by default in debugpy; it is written out here because getting it
+  // wrong is indistinguishable from the code not running.
+  //
+  // No configuration below passes "-m". pyproject.toml already sets
+  // addopts = ["-m", "not integration and not tls"], and a -m on the command
+  // line REPLACES that -- so "-m" here would quietly pull the real-host and
+  // TLS suites into an ordinary run. The one exception is the real-host
+  // configuration, which has to override it on purpose.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Gateway (lab, port 8090)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "mainframe_gateway",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true,
+      // Every MFG_* setting, including the destination policy that makes
+      // lab-mvs reachable at all. A gateway started without it has no
+      // approved targets and refuses every session with TARGET_UNKNOWN.
+      "envFile": "${workspaceFolder}/lab/fixtures/gateway.lab.env",
+      // The env file says 8080, which sb-signal holds on this machine.
+      // env wins over envFile.
+      "env": {
+        "MFG_PORT": "8090",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      }
+    },
+    {
+      "name": "pytest: current file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}", "-q"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true
+    },
+    {
+      "name": "pytest: everything except the real host",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": [
+        "tests/unit",
+        "tests/api",
+        "tests/contract",
+        "tests/security",
+        "tests/resilience",
+        "tests/concurrency",
+        "tests/protocol",
+        "-q"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true
+    },
+    {
+      "name": "pytest: the real host (needs make lab-up)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["tests/integration", "-q", "-m", "integration"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "justMyCode": false,
+      "subProcess": true,
+      // These tests FAIL rather than skip when no mainframe answers. That is
+      // deliberate -- a run asked for the host must not quietly pass against
+      // nothing -- so a wall of connection failures here means the lab is
+      // down, not that the code broke. `make lab-up` first.
+      "envFile": "${workspaceFolder}/lab/fixtures/gateway.lab.env"
+    }
+  ]
+}
