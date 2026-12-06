@@ -186,6 +186,16 @@ class Settings(BaseSettings):
     audit_file: Path | None = None
     secret_provider: str = Field(default="env", description="env, file or none.")
 
+    # --- transport security to the host -------------------------------------
+    host_tls_trust_store: Path | None = Field(
+        default=None,
+        description=(
+            "CA bundle used to verify mainframe certificates, for targets that do not "
+            "name their own. A mainframe behind an internal CA is the ordinary case, "
+            "and without this the only trust anchors are the platform's."
+        ),
+    )
+
     # --- observability ------------------------------------------------------
     metrics_enabled: bool = True
     tracing_enabled: bool = False
@@ -317,6 +327,12 @@ class Settings(BaseSettings):
             problems.append(
                 "mode=standalone has a non-durable in-memory registry; use distributed "
                 "in production."
+            )
+        if self.host_tls_trust_store is not None and not self.host_tls_trust_store.is_file():
+            problems.append(
+                f"host_tls_trust_store points at {self.host_tls_trust_store}, which is not "
+                "a file. A trust store that cannot be read is not a weaker check; every "
+                "session to a target that requires verification would be refused."
             )
         return problems
 

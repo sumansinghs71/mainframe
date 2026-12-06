@@ -51,7 +51,12 @@ def build_components(settings: Settings | None = None) -> Components:
     settings.assert_usable()
 
     if settings.policy_file is not None:
-        document = load_policy(settings.policy_file)
+        document = load_policy(
+            settings.policy_file,
+            default_trust_store=(
+                str(settings.host_tls_trust_store) if settings.host_tls_trust_store else None
+            ),
+        )
     else:
         # No policy document means no approved destinations. Deny-by-default
         # with an empty allowlist is the correct behaviour, not a reason to

@@ -33,29 +33,33 @@ Taken from `verification-report.json`, written by `make verify` on this
 machine:
 
 ```
-passed=11 failed=0 notExecuted=0
+passed=12 failed=0 notExecuted=0
   gate phase1_foundation: MET
   gate phase2_real_terminal_execution: MET
   gate phase3_security: MET
   gate phase4_reliability_and_state: MET
+  gate transport_security_to_the_host: MET
 highest claim supported: verified
 ```
 
-That run had the Hercules lab up. Without it the integration stage reports
-`not_executed`, the second gate goes back to NOT MET, and the highest
+That run had the Hercules lab up. Without it the `integration` and `host_tls`
+stages report `not_executed`, two gates go back to NOT MET, and the highest
 supported claim drops to `tested` — which is what a clone of this repository
 will see, because it ships no mainframe image.
 
 | Area | Level | Evidence |
 |---|---|---|
-| REST API, session lifecycle, action engine | **tested** | `tests/api`, `tests/contract` — 39 tests through a real worker process and a real socket |
+| REST API, session lifecycle, action engine | **tested** | `tests/api`, `tests/contract` — 40 tests through a real worker process and a real socket |
 | TN3270E negotiation, 3270 datastream, field attributes | **tested** | `tests/protocol` — 31 tests against `lab/protocol-server`, including a table proving the fixture's own 3270 constants against the library's |
-| Token verification, SSRF, DNS rebinding, destination policy | **tested** | `tests/security` — 42 tests, all negative cases |
+| Token verification, SSRF, DNS rebinding, destination policy | **tested** | `tests/security` — 48 tests, all negative cases, six of them starting the real process and reading its exit code |
 | Killed workers, expired leases, fencing, unknown outcomes | **tested** | `tests/resilience` — 12 tests that `SIGKILL` real processes |
 | Serial execution per session, independent sessions | **tested** | `tests/concurrency` — 7 tests, including two concurrent `Enter`s against one screen |
 | A real host operating system | **verified** | `tests/integration` — 21 tests against MVS 3.8J on Hercules, run five times. `docs/testing/VERIFICATION.md` |
 | An application logon (TSO), TN3270E or a password field **on a host** | **not executed** | the suite takes no credentials; this host offers no TN3270E and no screen it reaches has a non-display field |
-| TLS to a host | **written** | the lab is plaintext loopback; no TLS handshake has been performed |
+| TLS to a host | **tested** | `tests/integration/test_host_tls.py` — 7 tests: a real handshake against a real chain, then TN3270 to MVS behind it, and a refusal for each way a certificate can be wrong. The TLS peer is a proxy, so **no mainframe speaking TLS has been reached** |
+| Container image and Compose stack | **tested** | built, started, and used to drive the real mainframe from inside a container. `deploy/` |
+| CI | **written** | `.github/workflows/verify.yml`; no run on a GitHub runner yet |
+| Helm chart | **not started** | deliberately: nothing here has a Kubernetes cluster to test one against |
 | Mode B (PostgreSQL, distributed ownership) | **written** | modelled in the lifecycle and the registry; no store implementation |
 | Python and Java SDKs, MCP integration | **not started** | |
 
@@ -510,7 +514,7 @@ version) and that is not implemented.
 
 ## Security
 
-Implemented and tested (`tests/security`, 42 negative cases):
+Implemented and tested (`tests/security`, 48 negative cases):
 
 - **A genuine OIDC resource server.** Signature, algorithm allowlist checked
   *before* any signature work, exact issuer, audience, expiry, token type,
@@ -527,7 +531,10 @@ Implemented and tested (`tests/security`, 42 negative cases):
   by default and production configuration refuses to start with it on.
 - **Production fails closed.** Missing issuer, JWKS, audience, scopes or
   destination policy — or development auth left on — and the process exits
-  before opening a port, listing every reason.
+  before opening a port, listing every reason. Measured as a real process:
+  `tests/security/test_startup_refusal.py` starts `python -m
+  mainframe_gateway` and asserts exit 78 (`EX_CONFIG`), and the CI container
+  job asserts the same of the image.
 - **Gateway identity is not mainframe identity.** The host-authentication
   provider is a separate abstraction and is never handed the caller's bearer
   token. Unconfigured, it says so: `hostAuthenticated: false` with an
@@ -535,10 +542,18 @@ Implemented and tested (`tests/security`, 42 negative cases):
 - **Non-display fields are masked inside the worker**, before a snapshot
   object exists, so no code path can return or log them.
 
-Not done: no TLS handshake has ever been performed (the lab is plaintext
-loopback); there is no human-approval UI, only the binding (`ApprovalGrant`
-ties a grant to the session, action, parameter fingerprint, policy version,
-screen version and an expiry).
+- **`tls: required` means certificate *and* hostname.** A connection where
+  either was not verified is closed rather than used, and reports 502
+  `TLS_HANDSHAKE_FAILED` with `retrySafe: false` — not a timeout a caller
+  would retry. There is no value in the enumeration meaning "try TLS and fall
+  back". This was a real defect until a real certificate was presented to it:
+  see `docs/testing/VERIFICATION.md`.
+
+Not done: no **mainframe** speaking TLS has been reached — the TLS peer is a
+proxy in front of one, so the gateway's half is measured and a host's TLS
+stack is not. There is no human-approval UI, only the binding
+(`ApprovalGrant` ties a grant to the session, action, parameter fingerprint,
+policy version, screen version and an expiry). `SECURITY.md` lists the rest.
 
 ---
 
@@ -603,7 +618,7 @@ output; then the release gates and the highest claim the run supports. Run the
 layers individually with `make lint`, `make typecheck`, `make test-unit`,
 `make test-security`, `make test-protocol`, `make test-api`,
 `make test-contract`, `make test-resilience`, `make test-concurrency`,
-`make test-integration`.
+`make test-integration`, `make test-tls`.
 
 `docs/api/openapi.json` is generated, never hand-edited. `make openapi`
 followed by a clean `git diff` is the proof that the committed contract is the
@@ -628,6 +643,7 @@ safe:
 | `MFG_DEV_AUTH_ENABLED` | `false` | refuses to start in production |
 | `MFG_ALLOW_RAW_TARGET_DESCRIPTOR` | `false` | caller-named host and port; refused in production |
 | `MFG_ALLOW_PRIVATE_DESTINATIONS` | `false` | the narrow lab exception; refused in production |
+| `MFG_HOST_TLS_TRUST_STORE` | — | CA bundle for mainframe TLS. Missing or unreadable stops startup rather than failing every session later |
 | `MFG_SESSION_SWEEP_INTERVAL_SECONDS` | `15` | drives expiry and dead-worker reclamation |
 
 Start with a bad configuration and the process exits 78 (`EX_CONFIG`) before
@@ -644,7 +660,7 @@ binding a port, naming every problem.
 | `DEVICE_TYPE_REJECTED` | the host refused the device type you asked for. `GET /capabilities` lists what this build requests; the target policy lists what is approved |
 | `GEOMETRY_UNSUPPORTED` | the negotiated screen is not one this deployment works with. The session reports `geometry` and `alternateGeometry`; a 3278-3 starts at 24×80 and only moves to 32×80 on Erase/Write Alternate |
 | `CONNECT_TIMEOUT` | nothing answered. `.venv/bin/python scripts/lab/probe_tn3270.py --port 3270` distinguishes "the port is open" from "a TN3270 server is listening" |
-| TLS handshake failure | untested territory: no TLS connection has ever been made from this code. Expect to find bugs |
+| 502 `TLS_HANDSHAKE_FAILED` | the certificate or the hostname did not verify. The message carries the OpenSSL reason. Not retryable: `retrySafe: false`. Check `MFG_HOST_TLS_TRUST_STORE` and that the target's `host` is the name on the certificate |
 | `TOKEN_INVALID` / `TOKEN_EXPIRED` | the gateway verifies against its *configured* issuer and JWKS. A token from another issuer is invalid here however well-formed it is |
 | `TARGET_NOT_AUTHORIZED` / `TARGET_ADDRESS_BLOCKED` | the target id, hostname, resolved address, port, device type or TLS mode is not approved for this tenant. The message says which |
 | `SESSION_NOT_FOUND` | either it does not exist or it is not yours. The gateway does not distinguish those for you, deliberately |
@@ -659,9 +675,34 @@ binding a port, naming every problem.
 
 ---
 
+## Deploying it
+
+`docs/operations/DEPLOYMENT.md` is the runbook: the smallest real deployment,
+the container and Compose stack, liveness against readiness, what to alert on,
+the configuration that matters, and the known limitations — including that a
+hostname resolving to several addresses may be reached at one the host is not
+listening on, which is measured and not fixed.
+
+```bash
+docker build -f deploy/docker/Dockerfile -t mainframe-gateway:dev .
+```
+
+```bash
+MFG_PUBLISH_PORT=18080 docker compose -f deploy/compose/compose.yaml up -d
+```
+
+There is no Helm chart, on purpose. Nothing here has a Kubernetes cluster to
+apply one to, and an untested chart is not a deliverable.
+
+---
+
 ## Contributing and licence
 
-Apache-2.0 (`LICENSE`). The working agreement — including the rule that no
-claim is upgraded from "builds" to "tested" to "verified" without the evidence
-to match — is in [CLAUDE.md](CLAUDE.md). `docs/testing/TEST_MATRIX.md` and
-`verification-report.json` are the authority on what has actually been run.
+Apache-2.0 (`LICENSE`). Start with [CONTRIBUTING.md](CONTRIBUTING.md); the
+working agreement behind it — including the rule that no claim is upgraded
+from "builds" to "tested" to "verified" without the evidence to match — is in
+[CLAUDE.md](CLAUDE.md). `docs/testing/TEST_MATRIX.md` and
+`verification-report.json` are the authority on what has actually been run,
+`docs/testing/VERIFICATION.md` carries the captured evidence, `SECURITY.md`
+has the reporting process and the honest limits, and `CHANGELOG.md` records
+what changed.

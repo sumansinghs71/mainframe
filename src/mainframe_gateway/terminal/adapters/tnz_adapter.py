@@ -34,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import datetime as _dt
 import os
+import ssl
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
@@ -58,12 +59,16 @@ from mainframe_gateway.terminal.adapters.base import (
     KeyboardLocked,
     RawScreen,
     TerminalAdapterError,
+    TlsHandshakeFailed,
     TlsRequirement,
+    TlsRequirementNotMet,
     WaitOutcome,
     WaitResult,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - import for typing only
+    from collections.abc import Iterator
+
     from tnz.tnz import Tnz
 
 
@@ -231,21 +236,69 @@ class TnzTerminalAdapter:
         self._spec = spec
         self._lost_reason = None
 
+        # Plaintext connects to the checked literal; TLS connects to the name,
+        # because hostname verification needs one and the library hands the
+        # same string to the socket and to the handshake. ConnectionSpec's
+        # docstring has the argument for why that is the stronger of the two.
+        destination = spec.host if secure else spec.address
+
         try:
             # Always explicit. The library's own defaults would reach for port
             # 992 and TLS when secure is left unset, and in one path disable
             # certificate verification while doing so.
-            tns.connect(
-                spec.address,
-                spec.port,
-                secure=secure,
-                verifycert=verifycert,
-            )
+            with _tls_environment(spec.tls, spec.trust_store):
+                tns.connect(
+                    destination,
+                    spec.port,
+                    secure=secure,
+                    verifycert=verifycert,
+                )
         except TnzError as exc:
             self._tnz = None
             raise ConnectionFailed(f"connect rejected immediately: {exc}") from exc
 
-        return self._await_connected(timeout_ms=timeout_ms)
+        status = self._await_connected(timeout_ms=timeout_ms)
+        self._enforce_tls(spec, status)
+        return status
+
+    def _enforce_tls(self, spec: ConnectionSpec, status: ConnectionStatus) -> None:
+        """Refuse a connection that did not verify what was required.
+
+        Asking the library for verification is not the same as getting it, and
+        the gap is not hypothetical: ``verifycert=True`` leaves
+        ``check_hostname`` false unless an environment variable says
+        otherwise, so a requirement documented as certificate **and hostname**
+        verification would quietly accept any certificate a trusted CA had
+        ever issued for any name.
+
+        So the requirement is checked against what the handshake reports, and
+        a shortfall closes the connection. This is the same rule the rest of
+        the gateway follows for ``tn3270e``: report and act on what was
+        negotiated, never on what was asked for.
+        """
+        if spec.tls is not TlsRequirement.REQUIRED:
+            return
+        if status.state is not ConnectionState.CONNECTED:
+            return
+
+        missing = [
+            name
+            for name, verified in (
+                ("the certificate", status.certificate_verified),
+                ("the hostname", status.hostname_verified),
+            )
+            if not verified
+        ]
+        if not missing:
+            return
+
+        self.disconnect()
+        raise TlsRequirementNotMet(
+            f"this target requires TLS with certificate and hostname verification, "
+            f"and the handshake with {spec.host}:{spec.port} did not verify "
+            f"{' or '.join(missing)}. The connection has been closed rather than "
+            f"used; nothing here falls back to a weaker mode."
+        )
 
     def _await_connected(self, *, timeout_ms: int) -> ConnectionStatus:
         """Bounded wait for a socket that actually exists.
@@ -277,6 +330,12 @@ class TnzTerminalAdapter:
                     raise DeviceTypeRejected(
                         f"host refused device type {self._requested_device_type!r}: {reason}"
                     )
+                # A refused certificate arrives the same way, and must not be
+                # reported as a timeout: nothing about it is worth retrying,
+                # and a caller told CONNECT_TIMEOUT will retry. Recognised
+                # from the exception object, not from the text of it.
+                if isinstance(_lost_exception(tns.seslost), ssl.SSLError):
+                    raise TlsHandshakeFailed(f"TLS handshake failed: {reason}")
                 raise ConnectionFailed(f"connection failed: {reason}")
 
             if tns.getpeername() != _NO_PEER:
@@ -739,6 +798,51 @@ def _ensure_event_loop() -> None:
         _THREAD_STATE.loop = loop
 
 
+@contextlib.contextmanager
+def _tls_environment(tls: TlsRequirement, trust_store: str | None) -> Iterator[None]:
+    """Configure the library's TLS context, which is only configurable by environment.
+
+    ``Tnz`` builds its own ``SSLContext`` inside ``connect()`` and accepts no
+    context from a caller, so these two variables are the only way to reach
+    it:
+
+    * ``SESSION_SSL_VERIFY`` -- the library sets ``check_hostname`` to
+      ``ssl_verify == "hostname"`` and to nothing else. Unset, hostname
+      verification is **off** no matter what ``verifycert`` says. This is the
+      variable that makes ``TlsRequirement.REQUIRED`` mean what it says.
+    * ``SSL_CERT_FILE`` -- read by ``ssl.create_default_context()`` through
+      ``load_default_certs()``, which is how a private CA bundle gets in.
+
+    Both are set only for the duration of the ``connect()`` call, which builds
+    the context synchronously before it returns, and the previous values are
+    put back. A worker process handles exactly one session, so even a leak
+    would be contained -- but the adapter is also used in-process by tests,
+    where it would not be.
+
+    ``SESSION_SSL_VERIFY`` must not be set globally: with
+    ``required-no-verify`` the library would ask for ``check_hostname`` on a
+    ``CERT_NONE`` context and the ssl module raises.
+    """
+    wanted: dict[str, str | None] = {
+        "SESSION_SSL_VERIFY": "hostname" if tls is TlsRequirement.REQUIRED else None,
+        "SSL_CERT_FILE": trust_store if tls is TlsRequirement.REQUIRED else None,
+    }
+    previous = {name: os.environ.get(name) for name in wanted}
+    try:
+        for name, value in wanted.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def _tls_arguments(tls: TlsRequirement) -> tuple[bool, bool]:
     """Map a TLS requirement to explicit ``(secure, verifycert)``.
 
@@ -746,6 +850,8 @@ def _tls_arguments(tls: TlsRequirement) -> tuple[bool, bool]:
     library means accepting its defaults, and its module-level ``connect()``
     helper will choose port 992 with ``verifycert=False`` for a caller that
     said nothing.
+
+    Neither value controls hostname verification; ``_tls_environment`` does.
     """
     match tls:
         case TlsRequirement.REQUIRED:
@@ -755,6 +861,19 @@ def _tls_arguments(tls: TlsRequirement) -> tuple[bool, bool]:
         case TlsRequirement.PLAINTEXT:
             return False, False
     raise TerminalAdapterError(f"unhandled TLS requirement {tls!r}")  # pragma: no cover
+
+
+def _lost_exception(seslost: object) -> BaseException | None:
+    """The exception out of ``Tnz.seslost``, when there is one.
+
+    ``seslost`` is ``True`` or an exc_info triple. Classifying a lost session
+    by the exception's type is the difference between a defensible check and
+    a substring match on a message that any library release may reword.
+    """
+    if isinstance(seslost, tuple) and len(seslost) == 3:
+        value = seslost[1]
+        return value if isinstance(value, BaseException) else None
+    return None
 
 
 def _lost_reason(seslost: object) -> str:

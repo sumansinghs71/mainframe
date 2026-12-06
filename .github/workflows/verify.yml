@@ -1,0 +1,162 @@
+# Every verification layer that can run without a mainframe.
+#
+# The two that cannot -- `integration` and `host_tls` -- are not skipped
+# quietly and are not faked. `make verify` records them as `not_executed`,
+# which is neither a pass nor a failure, and the job writes that into the run
+# summary so that a green tick on this workflow cannot be read as "it was
+# verified against a real host". It was not: a GitHub runner has no MVS
+# system, and this repository will not redistribute one to give it one.
+#
+# What a green tick here does mean is in the summary the job prints: which
+# gates are met, and what the highest claim the run supports actually is.
+
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push supersedes an in-flight run on the same ref. Not on main,
+  # where every commit's result is worth keeping.
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # pyproject declares >=3.12, so both are supported and both are run.
+        # A claim of support that nothing exercises is the pattern this
+        # repository keeps a table of.
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Install
+        run: make install
+
+      - name: Verify
+        id: verify
+        run: make verify
+
+      - name: Write the summary, including what did not run
+        if: always()
+        run: |
+          .venv/bin/python scripts/verification/summarize.py \
+            verification-report.json \
+            "Verification — Python ${{ matrix.python-version }}" \
+            >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-report-py${{ matrix.python-version }}
+          path: verification-report.json
+          if-no-files-found: warn
+
+  contract:
+    # Separate from the matrix: the committed OpenAPI document is one artefact,
+    # not one per Python version, and a diff here is a specific failure worth
+    # naming on its own.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: make install
+
+      - name: The committed contract is the one the application serves
+        run: |
+          make openapi
+          if ! git diff --exit-code -- docs/api/openapi.json; then
+            echo "::error file=docs/api/openapi.json::docs/api/openapi.json is \
+          stale. It is generated: run 'make openapi' and commit the result."
+            exit 1
+          fi
+
+  container:
+    # The image is part of the deliverable, so a build that breaks is a build
+    # that breaks here rather than at somebody's deployment. It is started and
+    # asked for its liveness; it is given no mainframe, and is not asked to
+    # pretend it has one.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -f deploy/docker/Dockerfile -t mainframe-gateway:ci .
+
+      - name: It starts, and refuses an unsafe production configuration
+        run: |
+          set -euo pipefail
+
+          # 1. A production configuration missing its identity settings must
+          #    exit 78 (EX_CONFIG) rather than serve.
+          status=0
+          docker run --rm -e MFG_ENVIRONMENT=production mainframe-gateway:ci || status=$?
+          if [ "$status" -ne 78 ]; then
+            echo "expected EX_CONFIG (78) from a production container with no identity; got $status" >&2
+            exit 1
+          fi
+          echo "a production container with no identity configuration exits 78"
+
+          # 2. A development configuration with a policy serves liveness.
+          printf '%s' '{"version":"ci-v1","targets":[{"targetId":"none",
+            "host":"127.0.0.1","port":3270,"tls":"plaintext","environment":"lab",
+            "tenants":["ci"],"principals":["*"],"allowedHostnames":["127.0.0.1"],
+            "allowedNetworks":["127.0.0.0/8"],"deviceTypes":["IBM-3278-2"],
+            "allowedActions":["*"],"maxSessions":1,
+            "requireExpectedScreenVersionFor":[],"requireApprovalFor":[]}]}' \
+            | tr -d '\n' > "$RUNNER_TEMP/policy.json"
+
+          docker run -d --name gateway -p 127.0.0.1:8080:8080 \
+            -e MFG_ENVIRONMENT=development \
+            -e MFG_DEV_AUTH_ENABLED=true \
+            -e MFG_DEV_AUTH_SECRET=ci-only-not-a-production-secret-0123456789 \
+            -e MFG_ALLOW_PRIVATE_DESTINATIONS=true \
+            -e MFG_POLICY_FILE=/etc/mainframe-gateway/policy.json \
+            -v "$RUNNER_TEMP/policy.json":/etc/mainframe-gateway/policy.json:ro \
+            mainframe-gateway:ci
+
+          for _ in $(seq 1 40); do
+            if curl -fsS localhost:8080/health/live >/dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+
+          if ! curl -fsS localhost:8080/health/live; then
+            echo "the container did not become live; its log follows" >&2
+            docker logs gateway >&2
+            exit 1
+          fi
+          echo
+          echo "readiness, which reports what it is missing rather than hiding it:"
+          curl -fsS localhost:8080/health/ready | python3 -m json.tool
+
+      - name: Stop
+        if: always()
+        run: docker rm -f gateway || true

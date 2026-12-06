@@ -1,0 +1,8 @@
+# The build needs pyproject.toml, README.md and src/. Everything else is
+# either irrelevant to the image or must never be in one.
+*
+!pyproject.toml
+!README.md
+!src/
+src/**/__pycache__/
+src/**/*.pyc

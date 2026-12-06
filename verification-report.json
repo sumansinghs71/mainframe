@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T03:11:53Z",
+  "generatedAt": "2026-12-06T19:43:21Z",
   "host": {
     "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
     "machine": "arm64",
@@ -19,15 +19,15 @@
       "proves": "style and a set of security lint rules",
       "exitCode": 0,
       "detail": "All checks passed!",
-      "durationSeconds": 0.1
+      "durationSeconds": 0.14
     },
     {
       "stage": "format",
       "status": "passed",
       "proves": "formatting is as committed",
       "exitCode": 0,
-      "detail": "82 files already formatted",
-      "durationSeconds": 0.05
+      "detail": "92 files already formatted",
+      "durationSeconds": 0.17
     },
     {
       "stage": "typecheck",
@@ -35,71 +35,79 @@
       "proves": "the shipped package type-checks under strict mode",
       "exitCode": 0,
       "detail": "Success: no issues found in 54 source files",
-      "durationSeconds": 0.39
+      "durationSeconds": 1.45
     },
     {
       "stage": "unit",
       "status": "passed",
       "proves": "coordinates, keys, lifecycle and framing in isolation",
       "exitCode": 0,
-      "detail": "........................................................................ [ 98%]\n.                                                                        [100%]\n73 passed in 0.89s",
-      "durationSeconds": 1.72
+      "detail": "........................................................................ [ 92%]\n......                                                                   [100%]\n78 passed in 3.48s",
+      "durationSeconds": 6.5
     },
     {
       "stage": "security",
       "status": "passed",
       "proves": "token verification, SSRF, DNS rebinding and destination policy refusals",
       "exitCode": 0,
-      "detail": "..........................................                               [100%]\n42 passed in 0.89s",
-      "durationSeconds": 1.61
+      "detail": "................................................                         [100%]\n48 passed in 27.16s",
+      "durationSeconds": 29.5
     },
     {
       "stage": "protocol",
       "status": "passed",
       "proves": "the adapter against a real TN3270E socket -- not a real host",
       "exitCode": 0,
-      "detail": "...............................                                          [100%]\n31 passed in 6.45s",
-      "durationSeconds": 7.14
+      "detail": "...............................                                          [100%]\n31 passed in 7.20s",
+      "durationSeconds": 8.78
     },
     {
       "stage": "api",
       "status": "passed",
       "proves": "the REST surface end to end, through a worker process",
       "exitCode": 0,
-      "detail": ".........................                                                [100%]\n=============================== warnings summary ===============================\ntests/api/test_session_endpoints.py::test_create_read_and_close\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n25 passed, 1 warning in 8.48s",
-      "durationSeconds": 9.23
+      "detail": ".........................                                                [100%]\n=============================== warnings summary ===============================\ntests/api/test_session_endpoints.py::test_create_read_and_close\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n25 passed, 1 warning in 9.23s",
+      "durationSeconds": 10.6
     },
     {
       "stage": "contract",
       "status": "passed",
       "proves": "the committed OpenAPI document is the one the application serves",
       "exitCode": 0,
-      "detail": "...............                                                          [100%]\n15 passed in 0.94s",
-      "durationSeconds": 1.7
+      "detail": "...............                                                          [100%]\n15 passed in 1.41s",
+      "durationSeconds": 3.77
     },
     {
       "stage": "resilience",
       "status": "passed",
       "proves": "killed workers, expired leases, fencing and unknown outcomes",
       "exitCode": 0,
-      "detail": "............                                                             [100%]\n=============================== warnings summary ===============================\ntests/resilience/test_worker_failures.py::test_a_session_is_one_worker_and_the_worker_is_a_real_process\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n12 passed, 1 warning in 4.89s",
-      "durationSeconds": 5.67
+      "detail": "............                                                             [100%]\n=============================== warnings summary ===============================\ntests/resilience/test_worker_failures.py::test_a_session_is_one_worker_and_the_worker_is_a_real_process\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n12 passed, 1 warning in 5.45s",
+      "durationSeconds": 6.25
     },
     {
       "stage": "concurrency",
       "status": "passed",
       "proves": "serial execution per session and independence between sessions",
       "exitCode": 0,
-      "detail": ".......                                                                  [100%]\n=============================== warnings summary ===============================\ntests/concurrency/test_serialization.py::test_concurrent_typing_into_one_session_does_not_interleave\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n7 passed, 1 warning in 4.68s",
-      "durationSeconds": 5.43
+      "detail": ".......                                                                  [100%]\n=============================== warnings summary ===============================\ntests/concurrency/test_serialization.py::test_concurrent_typing_into_one_session_does_not_interleave\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n7 passed, 1 warning in 4.71s",
+      "durationSeconds": 5.7
     },
     {
       "stage": "integration",
       "status": "passed",
       "proves": "a real host operating system over TN3270",
       "exitCode": 0,
-      "detail": "tests/integration/test_real_host.py::test_closing_a_session_ends_it PASSED [ 85%]\ntests/integration/test_real_host.py::test_sessions_can_be_created_repeatedly_on_the_same_target PASSED [ 90%]\ntests/integration/test_real_host.py::test_two_concurrent_sessions_get_their_own_terminals PASSED [ 95%]\ntests/integration/test_real_host.py::test_the_session_reports_the_host_it_actually_reached PASSED [100%]\n\n=============================== warnings summary ===============================\ntests/integration/test_real_host.py::test_a_session_connects_and_negotiates\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n======================== 21 passed, 1 warning in 11.81s ========================",
-      "durationSeconds": 12.66
+      "detail": "tests/integration/test_real_host.py::test_closing_a_session_ends_it PASSED [ 85%]\ntests/integration/test_real_host.py::test_sessions_can_be_created_repeatedly_on_the_same_target PASSED [ 90%]\ntests/integration/test_real_host.py::test_two_concurrent_sessions_get_their_own_terminals PASSED [ 95%]\ntests/integration/test_real_host.py::test_the_session_reports_the_host_it_actually_reached PASSED [100%]\n\n=============================== warnings summary ===============================\ntests/integration/test_real_host.py::test_a_session_connects_and_negotiates\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n================= 21 passed, 7 deselected, 1 warning in 20.83s =================",
+      "durationSeconds": 21.92
+    },
+    {
+      "stage": "host_tls",
+      "status": "passed",
+      "proves": "TLS to a host: a real handshake, and a refusal for each way it can be wrong",
+      "exitCode": 0,
+      "detail": "tests/integration/test_host_tls.py::test_the_trust_store_is_what_makes_the_difference PASSED [ 57%]\ntests/integration/test_host_tls.py::test_a_plaintext_target_still_connects_to_the_checked_address PASSED [ 71%]\ntests/integration/test_host_tls.py::test_a_trust_store_on_a_plaintext_target_is_a_configuration_error PASSED [ 85%]\ntests/integration/test_host_tls.py::test_a_trust_store_that_is_not_there_is_a_configuration_error PASSED [100%]\n\n=============================== warnings summary ===============================\ntests/integration/test_host_tls.py::test_a_tls_session_reaches_the_host_and_reports_what_it_verified\n  /Users/sumansingh/Education/Mainframe/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n======================== 7 passed, 1 warning in 11.19s =========================",
+      "durationSeconds": 13.13
     }
   ],
   "releaseGates": {
@@ -132,10 +140,16 @@
         "resilience": "passed",
         "concurrency": "passed"
       }
+    },
+    "transport_security_to_the_host": {
+      "met": true,
+      "stages": {
+        "host_tls": "passed"
+      }
     }
   },
   "summary": {
-    "passed": 11,
+    "passed": 12,
     "failed": 0,
     "notExecuted": 0
   },

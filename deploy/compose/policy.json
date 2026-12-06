@@ -1,0 +1,31 @@
+{
+  "version": "compose-v1",
+  "_comment": [
+    "Destination policy for the compose stack. Every field is required: an",
+    "omitted restriction would read as no restriction.",
+    "",
+    "One target. host.docker.internal is how a container addresses the machine",
+    "running it, where lab/hercules is listening. allowedNetworks is the check",
+    "that survives DNS rebinding: the name has to match, and then every address",
+    "it actually resolved to has to match too -- which is why the Docker bridge",
+    "ranges are listed rather than 0.0.0.0/0."
+  ],
+  "targets": [
+    {
+      "targetId": "lab-mvs",
+      "host": "host.docker.internal",
+      "port": 3270,
+      "tls": "plaintext",
+      "environment": "lab",
+      "tenants": ["lab"],
+      "principals": ["*"],
+      "allowedHostnames": ["host.docker.internal"],
+      "allowedNetworks": ["192.168.65.0/24", "172.16.0.0/12", "10.0.0.0/8"],
+      "deviceTypes": ["IBM-3278-2", "IBM-3278-2-E", "IBM-3279-2-E"],
+      "allowedActions": ["*"],
+      "maxSessions": 4,
+      "requireExpectedScreenVersionFor": ["pressKey:Enter"],
+      "requireApprovalFor": []
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+# The gateway in a container, pointed at a mainframe outside it.
+#
+# This is a *development* stack and says so in its own configuration: it
+# enables development tokens and permits private destinations, both of which
+# the gateway refuses outright when MFG_ENVIRONMENT=production. Starting it
+# with production set fails with a list of reasons rather than serving.
+#
+#     docker compose -f deploy/compose/compose.yaml up --build
+#     curl -s localhost:8080/health/ready | python -m json.tool
+#
+# For a mainframe, bring up lab/hercules first (`make lab-up`). The policy
+# below reaches it at host.docker.internal, which is how a container on Docker
+# Desktop addresses the machine it is running on.
+
+services:
+  gateway:
+    build:
+      # The repository root: the build needs pyproject.toml and src/.
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    image: mainframe-gateway:dev
+    container_name: mainframe-gateway
+
+    # Published on loopback only. A gateway that can drive a mainframe is not
+    # a service to expose by accident, and in a real deployment there is a
+    # reverse proxy terminating TLS in front of it.
+    #
+    # Overridable because 8080 is a popular port and a machine that already
+    # has something on it should not need this file edited:
+    #     MFG_PUBLISH_PORT=18080 docker compose -f ... up -d
+    ports:
+      - "127.0.0.1:${MFG_PUBLISH_PORT:-8080}:8080"
+
+    environment:
+      MFG_ENVIRONMENT: development
+      MFG_MODE: standalone
+      MFG_ROLE: api+worker
+      MFG_LOG_LEVEL: INFO
+
+      # Development tokens, with their own signer and their own algorithm, so
+      # the production OIDC path is never weakened to make a lab work.
+      # Refused in production.
+      MFG_DEV_AUTH_ENABLED: "true"
+      MFG_DEV_AUTH_SECRET: compose-only-not-a-production-secret-0123456789
+
+      # Deny by default. Without this file there are no approved destinations
+      # and every session request is refused.
+      MFG_POLICY_FILE: /etc/mainframe-gateway/policy.json
+
+      # The mainframe is on the machine hosting this container, which is a
+      # private address. Refused in production; the cloud metadata ranges stay
+      # blocked either way.
+      MFG_ALLOW_PRIVATE_DESTINATIONS: "true"
+
+      # A caller may not name its own host and port, in any environment.
+      MFG_ALLOW_RAW_TARGET_DESCRIPTOR: "false"
+
+      MFG_MAX_SESSIONS_TOTAL: "8"
+      MFG_MAX_SESSIONS_PER_TENANT: "4"
+      MFG_AUDIT_SINK: stdout
+
+    volumes:
+      - ./policy.json:/etc/mainframe-gateway/policy.json:ro
+      # A CA bundle for mainframe TLS would be mounted here and named by
+      # MFG_HOST_TLS_TRUST_STORE. The lab host is plaintext, so there is none.
+      # - ./ca.crt:/etc/mainframe-gateway/ca.crt:ro
+
+    extra_hosts:
+      # Linux has no host.docker.internal; this makes the policy below work
+      # the same on Linux and on Docker Desktop.
+      - "host.docker.internal:host-gateway"
+
+    # The gateway spawns one worker process per session and reaps them on
+    # shutdown. Signals must reach it, which is why the Dockerfile uses exec
+    # form, and init gives those workers a reaper if one is ever orphaned.
+    init: true
+
+    # Not a security boundary on its own, but the gateway needs none of this.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    restart: unless-stopped

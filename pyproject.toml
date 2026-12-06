@@ -113,11 +113,12 @@ testpaths = ["tests"]
 # for it cannot quietly pass against nothing -- which makes it the one suite
 # that has to be opted into. `scripts/lab/integration.sh` passes `-m
 # integration` on the command line, which overrides this.
-addopts = ["-m", "not integration"]
+addopts = ["-m", "not integration and not tls"]
 asyncio_mode = "auto"
 timeout = 120
 markers = [
   "integration: requires a real TN3270 host (Hercules/MVS). Never auto-skipped silently.",
+  "tls: requires a real host AND the TLS proxy, on a freshly started lab. Its own stage.",
   "protocol: requires lab/protocol-server, a real socket but not a real host.",
   "slow: takes more than a few seconds.",
 ]

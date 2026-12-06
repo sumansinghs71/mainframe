@@ -56,6 +56,13 @@ class TargetPolicy:
     device_types: frozenset[str]
     allowed_actions: frozenset[str]
     max_sessions: int
+    trust_store: str | None = None
+    """A CA bundle to verify this host's certificate against.
+
+    Per target, because two mainframes are not obliged to share a CA, with a
+    gateway-wide default in settings for the ordinary case where they do.
+    ``None`` means the platform trust store.
+    """
     require_expected_screen_version_for: frozenset[str] = field(default_factory=frozenset)
     require_approval_for: frozenset[str] = field(default_factory=frozenset)
     editable_fields: tuple[dict[str, Any], ...] = ()
@@ -108,7 +115,7 @@ class PolicyDocument:
         return None
 
 
-def load_policy(path: Path) -> PolicyDocument:
+def load_policy(path: Path, *, default_trust_store: str | None = None) -> PolicyDocument:
     """Read and validate a policy document.
 
     Every field is required. A policy with an omitted ``allowedNetworks`` would
@@ -139,7 +146,7 @@ def load_policy(path: Path) -> PolicyDocument:
     targets: list[TargetPolicy] = []
     seen: set[str] = set()
     for index, entry in enumerate(entries):
-        target = _target_from(entry, index)
+        target = _target_from(entry, index, default_trust_store)
         if target.target_id in seen:
             raise ValidationError(
                 ErrorCode.INTERNAL_ERROR,
@@ -151,7 +158,7 @@ def load_policy(path: Path) -> PolicyDocument:
     return PolicyDocument(version=version, targets=tuple(targets))
 
 
-def _target_from(entry: object, index: int) -> TargetPolicy:
+def _target_from(entry: object, index: int, default_trust_store: str | None = None) -> TargetPolicy:
     if not isinstance(entry, dict):
         raise ValidationError(ErrorCode.INTERNAL_ERROR, f"policy target {index} is not an object")
 
@@ -186,12 +193,52 @@ def _target_from(entry: object, index: int) -> TargetPolicy:
         device_types=frozenset(str(d).upper() for d in need("deviceTypes")),
         allowed_actions=frozenset(str(a) for a in need("allowedActions")),
         max_sessions=int(need("maxSessions")),
+        trust_store=_trust_store(entry, index, tls, default_trust_store),
         require_expected_screen_version_for=frozenset(
             str(a) for a in entry.get("requireExpectedScreenVersionFor", [])
         ),
         require_approval_for=frozenset(str(a) for a in entry.get("requireApprovalFor", [])),
         editable_fields=tuple(entry.get("editableFields", ())),
     )
+
+
+def _trust_store(
+    entry: dict[str, Any], index: int, tls: TlsMode, default_trust_store: str | None
+) -> str | None:
+    """Resolve and validate this target's CA bundle.
+
+    Checked at load, not at connect. A bundle that is missing or unreadable is
+    a configuration error, and finding it when the first session is created --
+    against a production mainframe, in whatever the caller was doing -- is too
+    late. An unverifiable TLS requirement is refused rather than relaxed, so
+    the alternative to failing here is failing every session.
+    """
+    configured = entry.get("trustStore") or default_trust_store
+    if not configured:
+        return None
+    if tls is not TlsMode.REQUIRED:
+        raise ValidationError(
+            ErrorCode.INTERNAL_ERROR,
+            f"policy target {index} sets a trust store but its tls is {tls.value!r}. "
+            "A CA bundle only has meaning where the certificate is verified; "
+            "leaving it here would read as protection that is not applied",
+        )
+
+    path = Path(configured).expanduser()
+    if not path.is_file():
+        raise ValidationError(
+            ErrorCode.INTERNAL_ERROR,
+            f"policy target {index} names a trust store at {path} that is not a file",
+        )
+    try:
+        with path.open("rb") as handle:
+            handle.read(1)
+    except OSError as exc:
+        raise ValidationError(
+            ErrorCode.INTERNAL_ERROR,
+            f"policy target {index} names a trust store at {path} that cannot be read: {exc}",
+        ) from exc
+    return str(path)
 
 
 class TargetResolver:

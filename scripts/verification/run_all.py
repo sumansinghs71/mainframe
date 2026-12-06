@@ -64,6 +64,11 @@ STAGES: tuple[tuple[str, list[str], str], ...] = (
         [str(ROOT / "scripts" / "lab" / "integration.sh")],
         "a real host operating system over TN3270",
     ),
+    (
+        "host_tls",
+        [str(ROOT / "scripts" / "lab" / "tls.sh")],
+        "TLS to a host: a real handshake, and a refusal for each way it can be wrong",
+    ),
 )
 
 #: The gates the brief sets, and the stages each one needs.
@@ -72,6 +77,10 @@ RELEASE_GATES: dict[str, tuple[str, ...]] = {
     "phase2_real_terminal_execution": ("integration",),
     "phase3_security": ("security",),
     "phase4_reliability_and_state": ("resilience", "concurrency"),
+    # Not in the original four. Added because "TLS is implemented" and "TLS
+    # verifies what it claims to" turned out to be different statements, and
+    # the second one has a gate now.
+    "transport_security_to_the_host": ("host_tls",),
 }
 
 

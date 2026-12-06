@@ -277,6 +277,7 @@ class SessionManager:
                     "address": destination.address,
                     "port": target.port,
                     "tls": _tls_for_adapter(target.tls),
+                    "trustStore": target.trust_store,
                     "deviceType": device_type,
                     "codePage": request.terminal.code_page or self._settings.default_code_page,
                     "geometry": {"rows": geometry.rows, "columns": geometry.columns},

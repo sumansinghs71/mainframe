@@ -37,6 +37,7 @@ from mainframe_gateway.terminal.adapters.base import (
     GeometryUnsupported,
     KeyboardLocked,
     TerminalAdapterError,
+    TlsFailure,
     TlsRequirement,
 )
 from mainframe_gateway.terminal.adapters.tnz_adapter import TnzTerminalAdapter
@@ -227,6 +228,13 @@ class Worker:
             return self._fail(request, ErrorCode.ENCODING_FAILED, str(exc))
         except KeyboardLocked as exc:
             return self._fail(request, ErrorCode.KEYBOARD_LOCKED, str(exc))
+        except TlsFailure as exc:
+            # TLS_HANDSHAKE_FAILED had been declared since the first commit and
+            # raised by nothing. Both subclasses reach here: a handshake that
+            # failed, and a handshake that completed without the verification
+            # the target requires. Neither is a timeout, and a caller told
+            # CONNECT_TIMEOUT retries a certificate that will never improve.
+            return self._fail(request, ErrorCode.TLS_HANDSHAKE_FAILED, str(exc))
         except ConnectionFailed as exc:
             return self._fail(request, ErrorCode.CONNECT_TIMEOUT, str(exc))
         except ConnectionLost as exc:
@@ -263,6 +271,7 @@ class Worker:
             geometry=geometry,
             use_tn3270e=bool(params.get("useTn3270e", True)),
             lu_name=params.get("luName") or None,
+            trust_store=params.get("trustStore") or None,
         )
         status = self._adapter.connect(spec, timeout_ms=request.deadline_ms)
         self._connected = True

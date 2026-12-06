@@ -91,6 +91,10 @@ test: test-unit test-api test-contract test-security test-resilience test-concur
 test-integration: ## Real-host tests. Requires the Hercules/MVS lab
 	@scripts/lab/integration.sh
 
+.PHONY: test-tls
+test-tls: ## TLS to a host, through lab/tls-proxy. Disturbs the lab's terminals
+	@scripts/lab/tls.sh
+
 .PHONY: coverage
 coverage: ## Coverage over the security-critical and session-control paths
 	.venv/bin/pytest tests/unit tests/api tests/security tests/contract \

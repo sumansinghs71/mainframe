@@ -170,8 +170,19 @@ make lab-up             # Hercules/MVS; fails loudly if it cannot
 make lab-health
 make lab-smoke
 make test-integration   # real host only; exits 3 if no host answers
+make test-tls           # TLS, through lab/tls-proxy in front of that host
 make lab-down
 ```
+
+```bash
+make verify             # every layer, and verification-report.json
+```
+
+`make test-tls` uses the same host through a TLS proxy, so it spends the
+lab's seven terminals as well. It used to spend them on **rejected**
+certificates too, which emptied the pool and left the real-host suite on blank
+screens until a re-IPL; the proxy now opens nothing upstream until the client
+has accepted the certificate. Measured in both orders since.
 
 The port is not the system. `make lab-up` waits for TN3270, which answers
 while MVS is still IPLing; VTAM is ready when the console says so:
@@ -213,3 +224,9 @@ by reasoning about it.
 | A real host does not hand out a fixed starting screen | Four integration tests asserted the screen a connection was given. A new connection gets Hercules' welcome screen, or VTAM's logon panel once VTAM has acquired the terminal, and both appeared minutes apart on the same lab. The replies to a keypress and to submitted field data are not deterministic either: an erased screen, `INPUT NOT RECOGNIZED`, and the panel again, seconds apart on one device. The suite now establishes a screen with Clear and asserts structural facts — the typed value is *gone*, which only the host can do — rather than host prose |
 | A test asserting the screen version does not move across two Clears passed alone and failed in the suite | The logon panel carries the host's clock, so "the host sent the same screen again" is true only within a second. The invariant did not exist; it was deleted rather than retried |
 | `docs/testing/HERCULES_LAB.md`, referenced here for the lab's provenance | Never written. The file is `lab/hercules/README.md` |
+| `tls: required` accepted a valid certificate issued for **another hostname** | `tnz` takes `check_hostname` from `SESSION_SSL_VERIFY` and from nothing else, so `verifycert=True` bought chain verification only. `required` was typed, reviewed, mapped to explicit arguments and documented as certificate *and* hostname — and accepted any in-date certificate any trusted CA had ever issued, for any name. Proved by reverting the fix: **201 READY**, `certificateVerified: true, hostnameVerified: false`, serving real mainframe screens while connected to `localhost` against a certificate for `other.lab.invalid`. The adapter now sets the variable for the connect and closes a connection whose flags come back short |
+| `trustStore` and `ConnectionSpec.host` were in the model and used by nothing | A private CA could be configured, the loader accepted it, and no code path reached it: every `required` target verified against the platform store, if at all. The same declared-and-never-wired pattern as `sweep()` and `failure_reason`, and the third entry in this table for it |
+| A refused certificate came back as `CONNECT_TIMEOUT` | The handshake fails inside an asyncio callback, so the `ssl.SSLError` arrives as the reason the session was lost and was classified as an ordinary connection failure. `retrySafe` aside, a caller reading a timeout retries, and a certificate does not improve on retry. Found while **capturing evidence for the record**, not by a test: the assertion accepted either code, so the wrong one passed. Classification is now on the exception's type out of the `seslost` triple, and both tests assert the exact code and the OpenSSL reason |
+| The TLS proxy fixture silently honoured only the first certificate | A second `tls_proxy(...)` in one test cannot bind the port the first holds; its stderr was discarded and the readiness probe succeeded against the *first* proxy. A harness written to capture the three cases ran all three against the good certificate and reported two rejected certificates as **201 READY, hostnameVerified: true**. Nothing was wrong with the gateway, and for several minutes it looked as though everything was. The fixture now refuses the second start and says why |
+| The TLS suite exhausted the lab and left the real-host suite failing | The proxy opened upstream as soon as its own handshake completed, so every rejected certificate still cost one of the host's seven terminals. Nine of them emptied the pool: 7 failures in 224s where a healthy run is 13s, and a re-IPL to recover. The proxy now opens nothing upstream until the client has accepted the certificate |
+| `docs/operations/` and five other `docs/` directories were empty | A tree of directory names reads as a documentation set. `docs/operations/DEPLOYMENT.md` now exists because a test comment pointed at "known limitations in docs/operations" for a measured defect, and the reference pointed at nothing |

@@ -41,7 +41,15 @@ class TlsRequirement(StrEnum):
     """
 
     REQUIRED = "required"
-    """TLS, with certificate and hostname verification."""
+    """TLS, with certificate **and hostname** verification, both enforced.
+
+    Enforced means the adapter refuses the connection when the handshake did
+    not actually verify both. The terminal library defaults to
+    ``check_hostname = False`` whatever it is asked for, so "verifycert=True"
+    alone buys certificate verification and nothing else -- any certificate
+    a trusted CA ever signed, for any name, would be accepted. See
+    ``docs/tn3270/TNZ_API.md``.
+    """
 
     REQUIRED_NO_VERIFY = "required-no-verify"
     """TLS without verification. Refused outside a lab-classified target."""
@@ -55,10 +63,29 @@ class ConnectionSpec:
     """Everything the adapter needs to open one terminal connection.
 
     This is produced by destination policy, never by a caller. ``address`` is
-    the already-resolved, already-checked IP literal that the socket will
-    actually connect to, kept separate from ``host`` so that the name used for
-    TLS hostname verification and the address used for the connection cannot
-    diverge between the policy check and the connect.
+    the already-resolved, already-checked IP literal, and ``host`` is the name
+    the policy approved; they are kept apart so the name used for TLS
+    hostname verification and the address checked against the network policy
+    cannot diverge.
+
+    **Which of the two the socket connects to depends on ``tls``**, and the
+    reason is worth stating because it looks like a weakening:
+
+    * ``plaintext`` connects to ``address``. There is nothing else defending
+      the destination, so the resolved-and-checked literal is used and a
+      second DNS answer cannot redirect it.
+    * ``required`` connects to ``host``. Hostname verification needs a name
+      to verify, and the terminal library gives the same string to the socket
+      and to the TLS handshake. Resolving again is the weaker-looking half of
+      a strictly stronger control: an attacker who can move the DNS answer
+      still has to present a certificate a trusted CA issued for this exact
+      name, and the policy's address check has already run over every address
+      the name resolved to. Plain IP pinning without hostname verification
+      stops neither a CA-signed impostor nor a compromised intermediary.
+
+    ``trust_store`` is a CA bundle to verify the host's certificate against,
+    for the ordinary case of a mainframe behind an internal CA. ``None`` means
+    the platform's own trust store.
     """
 
     host: str
@@ -169,6 +196,40 @@ class GeometryUnsupported(TerminalAdapterError):
 
 class ConnectionLost(TerminalAdapterError):
     """The host connection is gone. Not recoverable in place."""
+
+
+class TlsFailure(TerminalAdapterError):
+    """TLS did not deliver what the target requires.
+
+    Separate from ``ConnectionFailed`` because the failure is not the
+    transport. A caller that sees a connection error may reasonably retry; a
+    caller that sees this one must not, and must never be offered a weaker
+    mode instead. It is also the difference between "the mainframe is busy"
+    and "something is presenting a certificate it should not have", which are
+    not the same page of a runbook.
+    """
+
+
+class TlsHandshakeFailed(TlsFailure):
+    """The handshake itself failed: a bad chain, or a name that did not match.
+
+    The library performs the handshake inside an asyncio callback, so the
+    ``ssl.SSLError`` never reaches the call site and arrives as the reason the
+    session was lost. Recognised from the exception object in that triple,
+    not from its text, and raised here rather than letting it be reported as
+    a connection timeout -- which it was, until a real certificate was
+    presented to a real handshake and the error code was read back.
+    """
+
+
+class TlsRequirementNotMet(TlsFailure):
+    """TLS connected, but did not verify what the requirement demanded.
+
+    Distinct from ``TlsHandshakeFailed``: the socket opened and the handshake
+    completed. What is missing is a verification the caller was promised. With
+    ``check_hostname`` set this should now be unreachable, and it stays as the
+    check that notices if it ever is not.
+    """
 
 
 class KeyboardLocked(TerminalAdapterError):
