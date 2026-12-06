@@ -1,0 +1,50 @@
+{
+  "version": "lab-v1",
+  "_comment": [
+    "Destination policy for the local lab. Every field is required: an omitted",
+    "restriction would read as no restriction. This document permits exactly two",
+    "destinations on loopback and nothing else.",
+    "",
+    "allowedNetworks is the check that survives DNS rebinding: the hostname has to",
+    "match, and then the address it actually resolved to has to match too."
+  ],
+  "targets": [
+    {
+      "targetId": "lab-mvs",
+      "host": "127.0.0.1",
+      "port": 3270,
+      "tls": "plaintext",
+      "environment": "lab",
+      "tenants": ["lab"],
+      "principals": ["*"],
+      "allowedHostnames": ["127.0.0.1", "localhost"],
+      "allowedNetworks": ["127.0.0.0/8"],
+      "deviceTypes": ["IBM-3278-2-E", "IBM-3278-2", "IBM-3279-2-E"],
+      "allowedActions": ["*"],
+      "maxSessions": 4,
+      "requireExpectedScreenVersionFor": ["pressKey:Enter", "pressKey:PF4"],
+      "requireApprovalFor": []
+    },
+    {
+      "targetId": "lab-protocol-fixture",
+      "host": "127.0.0.1",
+      "port": 3271,
+      "tls": "plaintext",
+      "environment": "lab",
+      "tenants": ["lab"],
+      "principals": ["*"],
+      "allowedHostnames": ["127.0.0.1", "localhost"],
+      "allowedNetworks": ["127.0.0.0/8"],
+      "deviceTypes": ["IBM-3278-2-E", "IBM-3278-2", "IBM-3278-3-E"],
+      "allowedActions": [
+        "readScreen", "getProperties", "getFields", "search", "extract",
+        "sendText", "pressKey", "setCursor", "fillField", "clearField",
+        "waitForUnlock", "waitForText", "waitForScreenChange", "waitForCondition",
+        "disconnect", "resetTerminal"
+      ],
+      "maxSessions": 8,
+      "requireExpectedScreenVersionFor": [],
+      "requireApprovalFor": []
+    }
+  ]
+}

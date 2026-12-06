@@ -1,0 +1,3110 @@
+{
+  "components": {
+    "schemas": {
+      "ActionData": {
+        "additionalProperties": false,
+        "description": "Action-specific results. Every field is optional by construction.",
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Found"
+          },
+          "hits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SearchHit"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hits"
+          },
+          "predicatesSatisfied": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicatessatisfied"
+          },
+          "properties": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalProperties"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "title": "ActionData",
+        "type": "object"
+      },
+      "ActionRequest": {
+        "additionalProperties": false,
+        "description": "Request body for ``POST /v1/mainframe/sessions/{sessionId}/actions``.\n\nThe action name lives in exactly one place -- ``params.action`` -- and is\nthe discriminator for the parameter union. There is no second copy at the\ntop level to disagree with it, and ``extra=\"forbid\"`` means a caller that\nsends one is told so rather than having it ignored. ``ActionRequest.action``\nis a read-only convenience that reads through to ``params``.",
+        "properties": {
+          "expectedScreenVersion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reject with SCREEN_VERSION_CONFLICT if the screen has moved on. Required for sensitive actions by policy.",
+            "title": "Expectedscreenversion"
+          },
+          "idempotencyKey": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotencykey"
+          },
+          "includeRendering": {
+            "default": false,
+            "title": "Includerendering",
+            "type": "boolean"
+          },
+          "includeScreen": {
+            "default": false,
+            "title": "Includescreen",
+            "type": "boolean"
+          },
+          "params": {
+            "discriminator": {
+              "mapping": {
+                "clearField": "#/components/schemas/ClearFieldParams",
+                "disconnect": "#/components/schemas/DisconnectParams",
+                "extract": "#/components/schemas/ExtractParams",
+                "fillField": "#/components/schemas/FillFieldParams",
+                "getFields": "#/components/schemas/GetFieldsParams",
+                "getProperties": "#/components/schemas/GetPropertiesParams",
+                "pressKey": "#/components/schemas/PressKeyParams",
+                "readScreen": "#/components/schemas/ReadScreenParams",
+                "resetTerminal": "#/components/schemas/ResetTerminalParams",
+                "search": "#/components/schemas/SearchParams",
+                "sendText": "#/components/schemas/SendTextParams",
+                "setCursor": "#/components/schemas/SetCursorParams",
+                "waitForCondition": "#/components/schemas/WaitForConditionParams",
+                "waitForScreenChange": "#/components/schemas/WaitForScreenChangeParams",
+                "waitForText": "#/components/schemas/WaitForTextParams",
+                "waitForUnlock": "#/components/schemas/WaitForUnlockParams"
+              },
+              "propertyName": "action"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReadScreenParams"
+              },
+              {
+                "$ref": "#/components/schemas/GetPropertiesParams"
+              },
+              {
+                "$ref": "#/components/schemas/GetFieldsParams"
+              },
+              {
+                "$ref": "#/components/schemas/SearchParams"
+              },
+              {
+                "$ref": "#/components/schemas/ExtractParams"
+              },
+              {
+                "$ref": "#/components/schemas/SendTextParams"
+              },
+              {
+                "$ref": "#/components/schemas/PressKeyParams"
+              },
+              {
+                "$ref": "#/components/schemas/SetCursorParams"
+              },
+              {
+                "$ref": "#/components/schemas/FillFieldParams"
+              },
+              {
+                "$ref": "#/components/schemas/ClearFieldParams"
+              },
+              {
+                "$ref": "#/components/schemas/WaitForUnlockParams"
+              },
+              {
+                "$ref": "#/components/schemas/WaitForTextParams"
+              },
+              {
+                "$ref": "#/components/schemas/WaitForScreenChangeParams"
+              },
+              {
+                "$ref": "#/components/schemas/WaitForConditionParams"
+              },
+              {
+                "$ref": "#/components/schemas/DisconnectParams"
+              },
+              {
+                "$ref": "#/components/schemas/ResetTerminalParams"
+              }
+            ],
+            "title": "Params"
+          },
+          "timeoutMs": {
+            "default": 10000,
+            "maximum": 300000.0,
+            "minimum": 100.0,
+            "title": "Timeoutms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "params"
+        ],
+        "title": "ActionRequest",
+        "type": "object"
+      },
+      "ActionResponse": {
+        "additionalProperties": false,
+        "description": "Response body for an action.\n\n``execution``, ``data`` and ``screen`` are separate top-level objects so a\ncaller cannot read a value out of ``data`` without having passed the\noutcome in ``execution``.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionType"
+          },
+          "actionId": {
+            "title": "Actionid",
+            "type": "string"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completedat"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution": {
+            "$ref": "#/components/schemas/ExecutionResult"
+          },
+          "idempotentReplay": {
+            "default": false,
+            "description": "True when this response was replayed from a previous identical request.",
+            "title": "Idempotentreplay",
+            "type": "boolean"
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screenVersion": {
+            "minimum": 0.0,
+            "title": "Screenversion",
+            "type": "integer"
+          },
+          "sessionId": {
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ActionState"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "title": "Submittedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "sessionId",
+          "action",
+          "state",
+          "execution",
+          "screenVersion",
+          "submittedAt"
+        ],
+        "title": "ActionResponse",
+        "type": "object"
+      },
+      "ActionState": {
+        "description": "Lifecycle of one submitted action.",
+        "enum": [
+          "RECEIVED",
+          "VALIDATED",
+          "REJECTED",
+          "QUEUED",
+          "EXECUTING",
+          "COMPLETED",
+          "FAILED",
+          "TIMED_OUT",
+          "UNKNOWN_OUTCOME"
+        ],
+        "title": "ActionState",
+        "type": "string"
+      },
+      "ActionType": {
+        "description": "Every action the gateway knows. Extensions register new values.",
+        "enum": [
+          "readScreen",
+          "getProperties",
+          "getFields",
+          "search",
+          "extract",
+          "sendText",
+          "pressKey",
+          "setCursor",
+          "fillField",
+          "clearField",
+          "waitForUnlock",
+          "waitForText",
+          "waitForScreenChange",
+          "waitForCondition",
+          "disconnect",
+          "resetTerminal"
+        ],
+        "title": "ActionType",
+        "type": "string"
+      },
+      "AuthenticationStatus": {
+        "additionalProperties": false,
+        "description": "Two separate facts that are routinely confused for one.\n\n``gateway_authenticated`` says the caller proved its identity to *this*\nservice. ``host_authenticated`` says a user is logged on to the *host\napplication*. A connected socket is not a host login, and a gateway JWT is\nnot a TSO password.",
+        "properties": {
+          "gatewayAuthenticated": {
+            "title": "Gatewayauthenticated",
+            "type": "boolean"
+          },
+          "gatewayPrincipal": {
+            "title": "Gatewayprincipal",
+            "type": "string"
+          },
+          "gatewayTenant": {
+            "title": "Gatewaytenant",
+            "type": "string"
+          },
+          "hostAuthenticated": {
+            "default": false,
+            "description": "False until a configured host-authentication provider reports a verified logon.",
+            "title": "Hostauthenticated",
+            "type": "boolean"
+          },
+          "hostAuthenticationMethod": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hostauthenticationmethod"
+          }
+        },
+        "required": [
+          "gatewayAuthenticated",
+          "gatewayPrincipal",
+          "gatewayTenant"
+        ],
+        "title": "AuthenticationStatus",
+        "type": "object"
+      },
+      "CapabilitiesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "apiVersions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Apiversions",
+            "type": "array"
+          },
+          "codePages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Codepages",
+            "type": "array"
+          },
+          "deviceProfiles": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceProfile"
+            },
+            "title": "Deviceprofiles",
+            "type": "array"
+          },
+          "gatewayVersion": {
+            "title": "Gatewayversion",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "mnemonicParsingEnabled": {
+            "title": "Mnemonicparsingenabled",
+            "type": "boolean"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "rawTargetDescriptorEnabled": {
+            "title": "Rawtargetdescriptorenabled",
+            "type": "boolean"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetSummary"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "terminalLibrary": {
+            "$ref": "#/components/schemas/TerminalLibraryInfo"
+          }
+        },
+        "required": [
+          "gatewayVersion",
+          "mode",
+          "apiVersions",
+          "actions",
+          "keys",
+          "deviceProfiles",
+          "codePages",
+          "terminalLibrary",
+          "targets",
+          "rawTargetDescriptorEnabled",
+          "mnemonicParsingEnabled",
+          "limits"
+        ],
+        "title": "CapabilitiesResponse",
+        "type": "object"
+      },
+      "CellRendering": {
+        "additionalProperties": false,
+        "description": "Optional per-cell presentation data, requested explicitly.",
+        "properties": {
+          "background": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Background"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "foreground": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreground"
+          },
+          "highlighting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highlighting"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column"
+        ],
+        "title": "CellRendering",
+        "type": "object"
+      },
+      "ClearFieldParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "clearField",
+            "default": "clearField",
+            "title": "Action",
+            "type": "string"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column"
+        ],
+        "title": "ClearFieldParams",
+        "type": "object"
+      },
+      "ConditionOperator": {
+        "enum": [
+          "all",
+          "any"
+        ],
+        "title": "ConditionOperator",
+        "type": "string"
+      },
+      "ConnectionState": {
+        "description": "Transport-level state of the terminal connection.\n\nThis is *not* application login state. A terminal can be CONNECTED to a\nhost that has shown nothing but a VTAM \"unable to establish session\"\nmessage, and a terminal can be CONNECTED with no user logged on at all.",
+        "enum": [
+          "DISCONNECTED",
+          "CONNECTING",
+          "CONNECTED",
+          "LOST"
+        ],
+        "title": "ConnectionState",
+        "type": "string"
+      },
+      "CreateSessionRequest": {
+        "additionalProperties": false,
+        "description": "Request body for ``POST /v1/mainframe/sessions``.",
+        "properties": {
+          "clientSessionId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Caller correlation id. NOT the session id, and not authoritative.",
+            "title": "Clientsessionid"
+          },
+          "options": {
+            "$ref": "#/components/schemas/SessionOptions"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RawTargetDescriptor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Raw descriptor. Disabled by default in production."
+          },
+          "targetId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An approved destination identifier. The normal path.",
+            "title": "Targetid"
+          },
+          "terminal": {
+            "$ref": "#/components/schemas/TerminalSpec"
+          }
+        },
+        "title": "CreateSessionRequest",
+        "type": "object"
+      },
+      "CursorPosition": {
+        "additionalProperties": false,
+        "description": "One-based cursor position.",
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column"
+        ],
+        "title": "CursorPosition",
+        "type": "object"
+      },
+      "DeviceProfile": {
+        "additionalProperties": false,
+        "description": "A supported device type and the geometry it implies.",
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "deviceType": {
+            "title": "Devicetype",
+            "type": "string"
+          },
+          "extended": {
+            "title": "Extended",
+            "type": "boolean"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          }
+        },
+        "required": [
+          "deviceType",
+          "geometry",
+          "extended",
+          "description"
+        ],
+        "title": "DeviceProfile",
+        "type": "object"
+      },
+      "DisconnectParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "disconnect",
+            "default": "disconnect",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "title": "DisconnectParams",
+        "type": "object"
+      },
+      "ErrorCode": {
+        "description": "Stable, documented error codes. Values are part of the public API.",
+        "enum": [
+          "INVALID_REQUEST",
+          "INVALID_COORDINATES",
+          "UNSUPPORTED_ACTION",
+          "UNSUPPORTED_KEY",
+          "PAYLOAD_TOO_LARGE",
+          "UNAUTHENTICATED",
+          "TOKEN_INVALID",
+          "TOKEN_EXPIRED",
+          "INSUFFICIENT_SCOPE",
+          "FORBIDDEN",
+          "TARGET_NOT_AUTHORIZED",
+          "ACTION_NOT_AUTHORIZED",
+          "APPROVAL_REQUIRED",
+          "QUOTA_EXCEEDED",
+          "TARGET_UNKNOWN",
+          "TARGET_RESOLUTION_FAILED",
+          "TARGET_ADDRESS_BLOCKED",
+          "TLS_REQUIRED",
+          "TLS_HANDSHAKE_FAILED",
+          "SESSION_NOT_FOUND",
+          "SESSION_NOT_READY",
+          "SESSION_LOST",
+          "SESSION_EXPIRED",
+          "SESSION_CLOSED",
+          "SESSION_BUSY",
+          "RECONCILIATION_REQUIRED",
+          "SCREEN_VERSION_CONFLICT",
+          "CONNECT_TIMEOUT",
+          "CONNECT_REFUSED",
+          "NEGOTIATION_FAILED",
+          "DEVICE_TYPE_REJECTED",
+          "GEOMETRY_UNSUPPORTED",
+          "KEYLOCK_TIMEOUT",
+          "SCREEN_TIMEOUT",
+          "ACTION_TIMEOUT",
+          "ACTION_REJECTED",
+          "KEYBOARD_LOCKED",
+          "FIELD_NOT_FOUND",
+          "FIELD_PROTECTED",
+          "TEXT_NOT_FOUND",
+          "ENCODING_FAILED",
+          "HOST_DISCONNECTED",
+          "APPLICATION_CONDITION_FAILED",
+          "WORKER_TERMINATED",
+          "WORKER_UNAVAILABLE",
+          "WORKER_PROTOCOL_ERROR",
+          "OVERLOADED",
+          "DEPENDENCY_UNAVAILABLE",
+          "NOT_IMPLEMENTED",
+          "INTERNAL_ERROR",
+          "UNKNOWN_OUTCOME"
+        ],
+        "title": "ErrorCode",
+        "type": "string"
+      },
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "The single error body shape used by every endpoint.",
+        "properties": {
+          "actionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actionid"
+          },
+          "ambiguous": {
+            "default": false,
+            "description": "True when the host may already have acted. Do not retry mutating actions.",
+            "title": "Ambiguous",
+            "type": "boolean"
+          },
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "correlationId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlationid"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "message": {
+            "description": "Human-readable, safe to log, never contains screen data or credentials.",
+            "title": "Message",
+            "type": "string"
+          },
+          "retrySafe": {
+            "default": false,
+            "description": "True only when an identical retry cannot cause a second host-side effect.",
+            "title": "Retrysafe",
+            "type": "boolean"
+          },
+          "sessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessionid"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "ExecutionResult": {
+        "additionalProperties": false,
+        "description": "Three separate facts, never collapsed into one boolean.\n\n``application_verified`` is ``None`` unless an application-level condition\nwas actually evaluated. It is never inferred from a successful transmit.",
+        "properties": {
+          "applicationVerified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicationverified"
+          },
+          "durationMs": {
+            "minimum": 0.0,
+            "title": "Durationms",
+            "type": "integer"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "terminalReady": {
+            "title": "Terminalready",
+            "type": "boolean"
+          },
+          "transmitted": {
+            "default": false,
+            "description": "True if an AID reached the socket. With outcome UNKNOWN this is the ambiguity.",
+            "title": "Transmitted",
+            "type": "boolean"
+          },
+          "transportConnected": {
+            "title": "Transportconnected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "outcome",
+          "transportConnected",
+          "terminalReady",
+          "durationMs"
+        ],
+        "title": "ExecutionResult",
+        "type": "object"
+      },
+      "ExtractParams": {
+        "additionalProperties": false,
+        "description": "Extraction by absolute region, to end of line, or relative to an anchor.\n\nExactly one of ``region``, ``to_end_of_line`` or ``anchor`` selects the\nsource. Mixing them is a validation error rather than a precedence rule\nnobody remembers.",
+        "properties": {
+          "action": {
+            "const": "extract",
+            "default": "extract",
+            "title": "Action",
+            "type": "string"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "anchorLength": {
+            "anyOf": [
+              {
+                "maximum": 682.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchorlength"
+          },
+          "anchorOffsetColumns": {
+            "default": 0,
+            "title": "Anchoroffsetcolumns",
+            "type": "integer"
+          },
+          "fieldAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CursorPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Region"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "toEndOfLine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CursorPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trim": {
+            "default": true,
+            "title": "Trim",
+            "type": "boolean"
+          }
+        },
+        "title": "ExtractParams",
+        "type": "object"
+      },
+      "FieldAttributes": {
+        "additionalProperties": false,
+        "description": "A 3270 field as the terminal reports it, with one-based coordinates.",
+        "properties": {
+          "attributeByte": {
+            "maximum": 255.0,
+            "minimum": 0.0,
+            "title": "Attributebyte",
+            "type": "integer"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "detectable": {
+            "title": "Detectable",
+            "type": "boolean"
+          },
+          "hidden": {
+            "description": "Non-displayable: a password field. Its contents are never returned.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "intensified": {
+            "title": "Intensified",
+            "type": "boolean"
+          },
+          "length": {
+            "description": "Addressable data length, excluding the attribute byte.",
+            "minimum": 0.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "boolean"
+          },
+          "numeric": {
+            "title": "Numeric",
+            "type": "boolean"
+          },
+          "protected": {
+            "title": "Protected",
+            "type": "boolean"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "length",
+          "protected",
+          "numeric",
+          "intensified",
+          "hidden",
+          "modified",
+          "detectable",
+          "attributeByte"
+        ],
+        "title": "FieldAttributes",
+        "type": "object"
+      },
+      "FillFieldParams": {
+        "additionalProperties": false,
+        "description": "Replace the contents of one input field.\n\n``expected_field_fingerprint`` is how a caller says \"the field I measured\nis the field you are about to write to\". Without it, a screen that changed\nbetween the read and the write is written to anyway.",
+        "properties": {
+          "action": {
+            "const": "fillField",
+            "default": "fillField",
+            "title": "Action",
+            "type": "string"
+          },
+          "clearFirst": {
+            "default": true,
+            "title": "Clearfirst",
+            "type": "boolean"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "expectedFieldFingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectedfieldfingerprint"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          },
+          "value": {
+            "maxLength": 4096,
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "value"
+        ],
+        "title": "FillFieldParams",
+        "type": "object"
+      },
+      "Geometry": {
+        "additionalProperties": false,
+        "description": "Negotiated screen dimensions.",
+        "properties": {
+          "columns": {
+            "maximum": 682.0,
+            "minimum": 1.0,
+            "title": "Columns",
+            "type": "integer"
+          },
+          "rows": {
+            "maximum": 204.0,
+            "minimum": 1.0,
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "columns"
+        ],
+        "title": "Geometry",
+        "type": "object"
+      },
+      "GetFieldsParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "getFields",
+            "default": "getFields",
+            "title": "Action",
+            "type": "string"
+          },
+          "editableOnly": {
+            "default": false,
+            "title": "Editableonly",
+            "type": "boolean"
+          }
+        },
+        "title": "GetFieldsParams",
+        "type": "object"
+      },
+      "GetPropertiesParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "getProperties",
+            "default": "getProperties",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "title": "GetPropertiesParams",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "description": "Liveness and readiness.\n\nLiveness never depends on a mainframe being reachable: a host outage is\nnot a reason to have the orchestrator restart the gateway. Readiness\nreflects this process's configured role and its own dependencies.",
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "role",
+          "checks",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "type": "object"
+      },
+      "KeyboardState": {
+        "description": "Whether the terminal will accept input.",
+        "enum": [
+          "UNLOCKED",
+          "LOCKED",
+          "UNKNOWN"
+        ],
+        "title": "KeyboardState",
+        "type": "string"
+      },
+      "Occurrence": {
+        "enum": [
+          "first",
+          "last"
+        ],
+        "title": "Occurrence",
+        "type": "string"
+      },
+      "Outcome": {
+        "description": "What the gateway observed. ``UNKNOWN`` is a first-class answer.",
+        "enum": [
+          "SUCCEEDED",
+          "FAILED",
+          "TIMED_OUT",
+          "REJECTED",
+          "UNKNOWN"
+        ],
+        "title": "Outcome",
+        "type": "string"
+      },
+      "PressKeyParams": {
+        "additionalProperties": false,
+        "description": "Press one key from the allowlisted enumeration.",
+        "properties": {
+          "action": {
+            "const": "pressKey",
+            "default": "pressKey",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "$ref": "#/components/schemas/TerminalKey"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "PressKeyParams",
+        "type": "object"
+      },
+      "RawTargetDescriptor": {
+        "additionalProperties": false,
+        "description": "A caller-supplied destination.\n\nAccepted only for integrations explicitly authorized for it, and disabled\nby default in production. Knowing a hostname is not authorization: even\nwhen this is enabled the descriptor is still matched against destination\npolicy, and the policy is enforced against the resolved address.",
+        "properties": {
+          "deviceType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devicetype"
+          },
+          "host": {
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "port": {
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "tls": {
+            "$ref": "#/components/schemas/TlsMode"
+          }
+        },
+        "required": [
+          "host",
+          "port",
+          "tls"
+        ],
+        "title": "RawTargetDescriptor",
+        "type": "object"
+      },
+      "ReadScreenParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "readScreen",
+            "default": "readScreen",
+            "title": "Action",
+            "type": "string"
+          },
+          "includeFields": {
+            "default": false,
+            "title": "Includefields",
+            "type": "boolean"
+          },
+          "includeRendering": {
+            "default": false,
+            "title": "Includerendering",
+            "type": "boolean"
+          }
+        },
+        "title": "ReadScreenParams",
+        "type": "object"
+      },
+      "Region": {
+        "additionalProperties": false,
+        "description": "A one-based, single-row region of the screen.",
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "length": {
+            "maximum": 682.0,
+            "minimum": 1.0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "length"
+        ],
+        "title": "Region",
+        "type": "object"
+      },
+      "ResetTerminalParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "resetTerminal",
+            "default": "resetTerminal",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "title": "ResetTerminalParams",
+        "type": "object"
+      },
+      "ScreenSnapshot": {
+        "additionalProperties": false,
+        "description": "One observation of the terminal, at one instant.\n\n``screen_version`` is the gateway's monotonic counter for this session. It\nincrements only on an authoritative observable change -- host data arriving\nor the keyboard lock changing -- never because a caller made an API call.\nA caller holding version N can therefore pass ``expectedScreenVersion=N``\nand be certain it is acting on the screen it last read.",
+        "properties": {
+          "capturedAt": {
+            "format": "date-time",
+            "title": "Capturedat",
+            "type": "string"
+          },
+          "connectionState": {
+            "$ref": "#/components/schemas/ConnectionState"
+          },
+          "cursor": {
+            "$ref": "#/components/schemas/CursorPosition"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FieldAttributes"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable digest of the untrimmed buffer. Equal fingerprints mean identical screens.",
+            "title": "Fingerprint"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          },
+          "keyboard": {
+            "$ref": "#/components/schemas/KeyboardState"
+          },
+          "redactedRegions": {
+            "default": 0,
+            "description": "Number of regions masked before the snapshot left the worker.",
+            "minimum": 0.0,
+            "title": "Redactedregions",
+            "type": "integer"
+          },
+          "rendering": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CellRendering"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rendering"
+          },
+          "rows": {
+            "description": "One entry per row, right-trimmed. Coordinates still address the full width.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "screenVersion": {
+            "minimum": 0.0,
+            "title": "Screenversion",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "screenVersion",
+          "connectionState",
+          "keyboard",
+          "geometry",
+          "cursor",
+          "rows",
+          "capturedAt"
+        ],
+        "title": "ScreenSnapshot",
+        "type": "object"
+      },
+      "SearchHit": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "text"
+        ],
+        "title": "SearchHit",
+        "type": "object"
+      },
+      "SearchMode": {
+        "enum": [
+          "exact",
+          "caseInsensitive",
+          "wildcard",
+          "regex"
+        ],
+        "title": "SearchMode",
+        "type": "string"
+      },
+      "SearchParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "search",
+            "default": "search",
+            "title": "Action",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "default": "exact"
+          },
+          "occurrence": {
+            "$ref": "#/components/schemas/Occurrence",
+            "default": "first"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRegion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "wildcard": {
+            "default": "?",
+            "maxLength": 1,
+            "minLength": 1,
+            "title": "Wildcard",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SearchParams",
+        "type": "object"
+      },
+      "SearchRegion": {
+        "additionalProperties": false,
+        "description": "A one-based rectangular region to constrain a search.",
+        "properties": {
+          "bottomRow": {
+            "minimum": 1.0,
+            "title": "Bottomrow",
+            "type": "integer"
+          },
+          "leftColumn": {
+            "minimum": 1.0,
+            "title": "Leftcolumn",
+            "type": "integer"
+          },
+          "rightColumn": {
+            "minimum": 1.0,
+            "title": "Rightcolumn",
+            "type": "integer"
+          },
+          "topRow": {
+            "minimum": 1.0,
+            "title": "Toprow",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "topRow",
+          "leftColumn",
+          "bottomRow",
+          "rightColumn"
+        ],
+        "title": "SearchRegion",
+        "type": "object"
+      },
+      "SendTextParams": {
+        "additionalProperties": false,
+        "description": "Type literal characters at the cursor.\n\n``text`` is data. No part of it is interpreted as a key, a mnemonic or a\ncontrol sequence unless the mnemonic parser is explicitly enabled in\nconfiguration, and even then only through the separate ``mnemonics``\nfield, never through ``text``.",
+        "properties": {
+          "action": {
+            "const": "sendText",
+            "default": "sendText",
+            "title": "Action",
+            "type": "string"
+          },
+          "insert": {
+            "default": false,
+            "title": "Insert",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 4096,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "SendTextParams",
+        "type": "object"
+      },
+      "SessionOptions": {
+        "additionalProperties": false,
+        "description": "Per-session bounds. Every one is clamped to a configured maximum.",
+        "properties": {
+          "captureInitialScreen": {
+            "default": true,
+            "description": "Capture the first screen during creation. Requires the screen:read scope.",
+            "title": "Captureinitialscreen",
+            "type": "boolean"
+          },
+          "connectTimeoutMs": {
+            "default": 15000,
+            "maximum": 120000.0,
+            "minimum": 100.0,
+            "title": "Connecttimeoutms",
+            "type": "integer"
+          },
+          "idleTimeoutSeconds": {
+            "default": 600,
+            "maximum": 43200.0,
+            "minimum": 10.0,
+            "title": "Idletimeoutseconds",
+            "type": "integer"
+          }
+        },
+        "title": "SessionOptions",
+        "type": "object"
+      },
+      "SessionResource": {
+        "additionalProperties": false,
+        "description": "Response body for session create, get and close.",
+        "properties": {
+          "authentication": {
+            "$ref": "#/components/schemas/AuthenticationStatus"
+          },
+          "clientSessionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clientsessionid"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "title": "Createdat",
+            "type": "string"
+          },
+          "environment": {
+            "description": "Destination environment classification, e.g. lab or production.",
+            "title": "Environment",
+            "type": "string"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "title": "Expiresat",
+            "type": "string"
+          },
+          "idleExpiresAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idleexpiresat"
+          },
+          "permittedActions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permittedactions",
+            "type": "array"
+          },
+          "policyVersion": {
+            "title": "Policyversion",
+            "type": "string"
+          },
+          "reconciliationReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when state is RECONCILIATION_REQUIRED: what was transmitted but not observed.",
+            "title": "Reconciliationreason"
+          },
+          "screen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScreenSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screenVersion": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Screenversion",
+            "type": "integer"
+          },
+          "sessionId": {
+            "description": "Opaque, server-generated. Not a credential.",
+            "title": "Sessionid",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState"
+          },
+          "targetId": {
+            "title": "Targetid",
+            "type": "string"
+          },
+          "terminal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalProperties"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sessionId",
+          "state",
+          "targetId",
+          "environment",
+          "authentication",
+          "createdAt",
+          "expiresAt",
+          "policyVersion",
+          "permittedActions"
+        ],
+        "title": "SessionResource",
+        "type": "object"
+      },
+      "SessionState": {
+        "description": "Persistent lifecycle state of a session.\n\nWorker-local execution detail (which action is mid-flight) is *not* in\nhere: making every transient wait a database write is how a state store\nbecomes the bottleneck. ``EXECUTING`` and ``WAITING`` are recorded, but\nonly on transition, and only in the owning worker's in-memory view in\nMode A.",
+        "enum": [
+          "CREATED",
+          "CONNECTING",
+          "CONNECTED",
+          "READY",
+          "EXECUTING",
+          "WAITING",
+          "RECONCILIATION_REQUIRED",
+          "CLOSING",
+          "CLOSED",
+          "LOST",
+          "FAILED",
+          "EXPIRED"
+        ],
+        "title": "SessionState",
+        "type": "string"
+      },
+      "SetCursorParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "setCursor",
+            "default": "setCursor",
+            "title": "Action",
+            "type": "string"
+          },
+          "column": {
+            "minimum": 1.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "row": {
+            "minimum": 1.0,
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "column"
+        ],
+        "title": "SetCursorParams",
+        "type": "object"
+      },
+      "TargetSummary": {
+        "additionalProperties": false,
+        "description": "A destination this caller is allowed to see.\n\nHostnames are deliberately omitted: a caller does not need one, and a\ndestination list is a map of somebody's internal network.",
+        "properties": {
+          "deviceTypes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Devicetypes",
+            "type": "array"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "maxSessions": {
+            "title": "Maxsessions",
+            "type": "integer"
+          },
+          "permittedActions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permittedactions",
+            "type": "array"
+          },
+          "targetId": {
+            "title": "Targetid",
+            "type": "string"
+          },
+          "tls": {
+            "title": "Tls",
+            "type": "string"
+          }
+        },
+        "required": [
+          "targetId",
+          "environment",
+          "tls",
+          "deviceTypes",
+          "maxSessions",
+          "permittedActions"
+        ],
+        "title": "TargetSummary",
+        "type": "object"
+      },
+      "TerminalKey": {
+        "description": "AID and local-function keys the gateway will transmit.",
+        "enum": [
+          "Enter",
+          "Clear",
+          "Tab",
+          "BackTab",
+          "Home",
+          "NewLine",
+          "EraseEOF",
+          "EraseInput",
+          "CursorUp",
+          "CursorDown",
+          "CursorLeft",
+          "CursorRight",
+          "Attn",
+          "PA1",
+          "PA2",
+          "PA3",
+          "PF1",
+          "PF2",
+          "PF3",
+          "PF4",
+          "PF5",
+          "PF6",
+          "PF7",
+          "PF8",
+          "PF9",
+          "PF10",
+          "PF11",
+          "PF12",
+          "PF13",
+          "PF14",
+          "PF15",
+          "PF16",
+          "PF17",
+          "PF18",
+          "PF19",
+          "PF20",
+          "PF21",
+          "PF22",
+          "PF23",
+          "PF24"
+        ],
+        "title": "TerminalKey",
+        "type": "string"
+      },
+      "TerminalLibraryInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "adapter"
+        ],
+        "title": "TerminalLibraryInfo",
+        "type": "object"
+      },
+      "TerminalProperties": {
+        "additionalProperties": false,
+        "description": "What the terminal actually negotiated, as opposed to what was asked for.",
+        "properties": {
+          "alternateGeometry": {
+            "$ref": "#/components/schemas/Geometry"
+          },
+          "certificateVerified": {
+            "title": "Certificateverified",
+            "type": "boolean"
+          },
+          "codePage": {
+            "title": "Codepage",
+            "type": "string"
+          },
+          "deviceType": {
+            "title": "Devicetype",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/Geometry"
+          },
+          "hostnameVerified": {
+            "title": "Hostnameverified",
+            "type": "boolean"
+          },
+          "luName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Luname"
+          },
+          "requestedDeviceType": {
+            "title": "Requesteddevicetype",
+            "type": "string"
+          },
+          "secure": {
+            "title": "Secure",
+            "type": "boolean"
+          },
+          "tn3270E": {
+            "description": "True when TN3270E was negotiated, not merely requested.",
+            "title": "Tn3270E",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deviceType",
+          "requestedDeviceType",
+          "tn3270E",
+          "geometry",
+          "alternateGeometry",
+          "codePage",
+          "secure",
+          "certificateVerified",
+          "hostnameVerified"
+        ],
+        "title": "TerminalProperties",
+        "type": "object"
+      },
+      "TerminalSpec": {
+        "additionalProperties": false,
+        "description": "Terminal characteristics requested by the caller.",
+        "properties": {
+          "codePage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "EBCDIC code page, e.g. cp037 or cp1047. Defaults to configuration.",
+            "title": "Codepage"
+          },
+          "deviceType": {
+            "default": "IBM-3278-2-E",
+            "description": "Requested device type. The negotiated type is reported separately.",
+            "title": "Devicetype",
+            "type": "string"
+          },
+          "luName": {
+            "anyOf": [
+              {
+                "maxLength": 17,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Luname"
+          }
+        },
+        "title": "TerminalSpec",
+        "type": "object"
+      },
+      "TlsMode": {
+        "description": "How a destination must be reached.\n\nThere is no \"opportunistic\" or \"try TLS then fall back\" value, because\nfalling back from TLS to plaintext on a failure is how a mainframe session\nends up in clear text on somebody's network.",
+        "enum": [
+          "required",
+          "required-no-verify",
+          "plaintext"
+        ],
+        "title": "TlsMode",
+        "type": "string"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WaitForConditionParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "waitForCondition",
+            "default": "waitForCondition",
+            "title": "Action",
+            "type": "string"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/ConditionOperator",
+            "default": "all"
+          },
+          "predicates": {
+            "items": {
+              "$ref": "#/components/schemas/WaitPredicate"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Predicates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "predicates"
+        ],
+        "title": "WaitForConditionParams",
+        "type": "object"
+      },
+      "WaitForScreenChangeParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "waitForScreenChange",
+            "default": "waitForScreenChange",
+            "title": "Action",
+            "type": "string"
+          },
+          "fromScreenVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Wait until the version exceeds this. Defaults to the version at submission.",
+            "title": "Fromscreenversion"
+          }
+        },
+        "title": "WaitForScreenChangeParams",
+        "type": "object"
+      },
+      "WaitForTextParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "waitForText",
+            "default": "waitForText",
+            "title": "Action",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "default": "exact"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRegion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "WaitForTextParams",
+        "type": "object"
+      },
+      "WaitForUnlockParams": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "waitForUnlock",
+            "default": "waitForUnlock",
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "title": "WaitForUnlockParams",
+        "type": "object"
+      },
+      "WaitPredicate": {
+        "additionalProperties": false,
+        "description": "One readiness predicate.\n\nNote what is absent: there is no \"screen has been unchanged for N\nmilliseconds\" predicate. Stabilization by quiet period is the classic\n3270 automation bug -- a host that pauses mid-write looks settled -- so\nreadiness here is always a positive assertion about an observable.",
+        "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "fromScreenVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fromscreenversion"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WaitPredicateKind"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "default": "exact"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchRegion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "WaitPredicate",
+        "type": "object"
+      },
+      "WaitPredicateKind": {
+        "enum": [
+          "connected",
+          "keyboardUnlocked",
+          "screenChanged",
+          "textPresent",
+          "textAbsent",
+          "screenFingerprint",
+          "fieldAvailable"
+        ],
+        "title": "WaitPredicateKind",
+        "type": "string"
+      }
+    }
+  },
+  "info": {
+    "description": "A vendor-neutral TN3270/TN3270E gateway: authenticated, authorized terminal\nautomation over REST.\n\nThree things about this API are unusual, and deliberate.\n\n**A connected socket is not a logon.** `authentication.gatewayAuthenticated`\nsays the caller proved its identity to this gateway.\n`authentication.hostAuthenticated` says a user is signed on to the host\napplication. They are separate fields because they are separate facts.\n\n**An outcome is not a boolean.** `execution` reports `transportConnected`,\n`terminalReady` and `applicationVerified` separately, and `outcome` may be\n`UNKNOWN`: something was transmitted to the host and the result was not\nobserved. The host may have acted. The gateway will not retry it for you, and\nneither should you without establishing what happened.\n\n**Text and keys are different inputs.** `sendText` types characters and\ntransmits nothing. `pressKey` takes a value from a closed enumeration and may\ncommit a transaction. A literal `[Enter]` inside `sendText` is seven\ncharacters typed into a field.\n\nCoordinates are **one-based**, row then column, against the negotiated screen\ngeometry.",
+    "title": "Mainframe Terminal Automation Platform",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health/live": {
+      "get": {
+        "description": "Whether this process is running. Deliberately independent of every mainframe: an unreachable host is not a reason to restart the gateway.",
+        "operationId": "live_health_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Liveness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "description": "Whether this process can accept work in its configured role. Reports the checks it ran, including the non-durable in-memory registry of standalone mode.",
+        "operationId": "ready_health_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/v1/mainframe/capabilities": {
+      "get": {
+        "description": "Read from the running configuration and the installed terminal library, so a device type is advertised only if the adapter will request it. Whether a given host accepts one is reported per session, after negotiation. targets lists only destinations this caller is authorized for, without hostnames.",
+        "operationId": "capabilities_v1_mainframe_capabilities_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilitiesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What this deployment can do",
+        "tags": [
+          "capabilities"
+        ]
+      }
+    },
+    "/v1/mainframe/sessions": {
+      "post": {
+        "description": "Opens a TN3270/TN3270E session against an authorized destination. The response separates gatewayAuthenticated from hostAuthenticated: a connected socket is not an application logon. Pass clientSessionId to make creation idempotent; it is a correlation id and never the authoritative session id.",
+        "operationId": "create_session_v1_mainframe_sessions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
+          }
+        },
+        "summary": "Create a terminal session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/mainframe/sessions/{sessionId}": {
+      "delete": {
+        "description": "Releases the worker and the host connection. Idempotent.",
+        "operationId": "close_session_v1_mainframe_sessions__sessionId__delete",
+        "parameters": [
+          {
+            "description": "The opaque session id returned by create. Not an authorization credential.",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "The opaque session id returned by create. Not an authorization credential.",
+              "maxLength": 128,
+              "minLength": 4,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
+          }
+        },
+        "summary": "Close a session",
+        "tags": [
+          "sessions"
+        ]
+      },
+      "get": {
+        "description": "Reports the session's lifecycle state after checking it against reality. A record that survived a restart does not imply the host connection did: if the owning worker is gone the state is LOST.",
+        "operationId": "get_session_v1_mainframe_sessions__sessionId__get",
+        "parameters": [
+          {
+            "description": "The opaque session id returned by create. Not an authorization credential.",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "The opaque session id returned by create. Not an authorization credential.",
+              "maxLength": 128,
+              "minLength": 4,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
+          }
+        },
+        "summary": "Inspect a session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/mainframe/sessions/{sessionId}/actions": {
+      "post": {
+        "description": "Executes a single typed action. execution.outcome reports what was observed and is not a boolean: UNKNOWN means something was transmitted and the result was not seen, in which case the host may have acted and the gateway will not retry. execution.applicationVerified is null unless an application condition was actually evaluated.",
+        "operationId": "execute_action_v1_mainframe_sessions__sessionId__actions_post",
+        "parameters": [
+          {
+            "description": "The opaque session id returned by create. Not an authorization credential.",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "The opaque session id returned by create. Not an authorization credential.",
+              "maxLength": 128,
+              "minLength": 4,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
+          }
+        },
+        "summary": "Execute one terminal action",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/v1/mainframe/sessions/{sessionId}/screen": {
+      "get": {
+        "description": "Returns the full screen. Rows are right-trimmed for readability; coordinates still address the full negotiated width, and non-display fields are masked before the snapshot leaves the worker.",
+        "operationId": "read_screen_v1_mainframe_sessions__sessionId__screen_get",
+        "parameters": [
+          {
+            "description": "The opaque session id returned by create. Not an authorization credential.",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "The opaque session id returned by create. Not an authorization credential.",
+              "maxLength": 128,
+              "minLength": 4,
+              "pattern": "^[A-Za-z0-9_\\-]+$",
+              "title": "Sessionid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeFields",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Includefields",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeRendering",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Includerendering",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request or coordinates invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No usable bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Refused by policy"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such session for this caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict: a stale screen version, a session needing reconciliation, or an action whose outcome is unknown"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Quota exceeded"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The host or the worker failed"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A deadline passed"
+          }
+        },
+        "summary": "Read the current screen",
+        "tags": [
+          "sessions"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "description": "Create, inspect, act on and close sessions.",
+      "name": "sessions"
+    },
+    {
+      "description": "What this deployment supports.",
+      "name": "capabilities"
+    },
+    {
+      "description": "Liveness and readiness.",
+      "name": "health"
+    },
+    {
+      "description": "Present only outside production.",
+      "name": "development"
+    }
+  ]
+}
