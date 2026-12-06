@@ -90,6 +90,10 @@ ignore = [
 "tests/**" = ["S101", "S105", "S106", "S311", "T201"]
 "lab/**" = ["S101", "S104", "S105", "S106", "T201"]
 "scripts/**" = ["T201", "S603", "S607"]
+# This one embeds the collection's JavaScript test scripts as string literals.
+# Wrapping somebody else's language at 100 columns makes it unreadable in both
+# the generator and the generated file; the Python around them obeys the rule.
+"scripts/export_postman.py" = ["T201", "S603", "S607", "E501"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -132,6 +132,32 @@ Every one of those targets is implemented. `make help` lists the rest.
 
 ---
 
+## Postman
+
+```bash
+make postman
+```
+
+`examples/postman/` holds a collection of 44 requests in 10 folders and an
+environment for the local lab. Import both, run **01 Get a token**, then
+**Run collection**. Folder 07 is the one to look at: ten requests that should
+all fail, with the test scripts passing when they do.
+
+It is generated from `docs/api/openapi.json`, and every request in it was sent
+to a real MVS 3.8J host before it was committed — twice, to be sure it is
+repeatable:
+
+```bash
+make postman-check BASE_URL=http://127.0.0.1:8080
+```
+
+44 sent, 0 unsendable, 34 successes and 10 refusals each carrying the error
+code it is supposed to carry. `examples/postman/README.md` explains why the
+folders are in the order they are; both reasons were found by running it
+against the host.
+
+---
+
 ## The REST walkthrough, by hand
 
 All output below is copied from an actual run on this machine. Nothing here is

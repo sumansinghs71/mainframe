@@ -14,6 +14,9 @@ UV := uv
 LAB_ENV := lab/fixtures/gateway.lab.env
 FIXTURE_PORT ?= 3271
 GATEWAY_PORT ?= 8080
+# Where postman-check sends the collection. Override when 8080 is taken:
+#   make postman-check BASE_URL=http://127.0.0.1:8090
+BASE_URL ?= http://127.0.0.1:$(GATEWAY_PORT)
 RUN_DIR := .verification-scratch
 
 export PYTHONDONTWRITEBYTECODE := 1
@@ -140,6 +143,14 @@ run: ## Run the gateway with the lab configuration
 openapi: ## Regenerate docs/api/openapi.json from the application
 	@$(PY) scripts/export_openapi.py docs/api/openapi.json
 	@echo "wrote docs/api/openapi.json"
+
+.PHONY: postman
+postman: ## Regenerate examples/postman/ from the OpenAPI document
+	@$(PY) scripts/export_postman.py
+
+.PHONY: postman-check
+postman-check: ## Send every request in the collection to a running gateway
+	@$(PY) scripts/verification/run_postman.py $(BASE_URL)
 
 .PHONY: verify
 verify: ## Run every available layer and write verification-report.json

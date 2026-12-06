@@ -78,6 +78,7 @@ passed, 0 failed, 0 not executed**, and all five release gates MET.
 | A mainframe that speaks TLS itself | **not executed** | — | The TLS peer is a proxy. The gateway's half is measured; a host's TLS stack is not |
 | Mode B: PostgreSQL metadata, distributed ownership | **written** | — | Modelled in the registry and lifecycle; no store |
 | Human approval workflow | **written** | `tests/security` covers the binding | `ApprovalGrant.covers` is tested; there is no UI |
+| Postman collection | **tested** | `examples/postman`, `scripts/verification/run_postman.py` | Generated from the contract; all 44 requests sent to the real host, twice. The JavaScript test scripts in it are not executed by that runner |
 | Python SDK, Java SDK, MCP integration | **not started** | — | |
 | Container image | **builds**, and run | `deploy/docker/Dockerfile` | Built, started, and used to drive the real mainframe from inside a container |
 | Compose stack | **builds**, and run | `deploy/compose/compose.yaml` | Run against the Hercules lab; serves readiness, which names what it is missing |

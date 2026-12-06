@@ -1,0 +1,2208 @@
+{
+  "info": {
+    "name": "Mainframe Terminal Automation Platform",
+    "_postman_id": "6d1f0a2e-0b7a-4f3d-9c21-7a1f5e3c8d40",
+    "description": "# Mainframe Terminal Automation Platform\n\nA TN3270/TN3270E gateway: a 3270 terminal session as an authenticated, authorized REST resource.\n\nGenerated from `docs/api/openapi.json` and **run against a real MVS 3.8J host under Hercules** before it was committed. Every request body here was accepted by the server, and every request in folder 08 was refused by it.\n\n## Run it in this order\n\n1. **00 Is it up** \u2014 no token needed.\n2. **01 Get a token** \u2014 the first request stores `accessToken` for everything else.\n3. **02 What may this caller reach** \u2014 the approved destinations.\n4. **03 A session** \u2014 the first request stores `sessionId`.\n5. **04 - 06** \u2014 the actions: reading, then waiting, then the ones that type and submit. That order is deliberate.\n6. **07 The refusals** \u2014 every one of these should fail, and the tests pass when it does.\n7. **08 - 09** \u2014 disconnect, then close.\n\n**Run collection** works top to bottom: the folders are in dependency order, and the close is last on purpose.\n\n## What you need running\n\nThe gateway, and a mainframe for it to reach:\n\n```\nexport MFG_LAB_HERCULES_IMAGE='praths/mvs-tk5@sha256:acd4520773523da72705b7d0d32091dd1fa2b525198b792e42c530d2fffc97a8'\nmake lab-up\nmake run\n```\n\n`make run` serves on 8080. **`baseUrl` in this collection is 8090**, because 8080 was already taken on the machine this was built on \u2014 change the variable, or run with `MFG_PORT=8090`.\n\nWithout a mainframe the gateway still starts and `00`, `01`, `02` and most of `07` still work; session creation will report `CONNECT_TIMEOUT`, which is the truth and not a fixture.\n\n## Two things this API will not do for you\n\n**Typing is not submitting.** `sendText` writes to the local 3270 buffer. Nothing reaches the mainframe until an AID key \u2014 Enter, Clear, a PF key \u2014 goes down the wire.\n\n**An unknown outcome is a real answer.** If an AID was transmitted and the reply was never observed, you get `UNKNOWN`, with `ambiguous: true`. The gateway will not retry it, not even under an idempotency key, because \"we did not see a reply\" is not evidence that the host did not act. Anything you build on this needs somewhere for that to go.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request in the collection.",
+          "// Keeps sessionId and screenVersion current, so the requests",
+          "// can be run in any order without hand-copying ids.",
+          "try {",
+          "  const b = pm.response.json();",
+          "  if (b && typeof b === 'object') {",
+          "    if (b.sessionId && pm.response.code < 400) pm.collectionVariables.set('sessionId', b.sessionId);",
+          "    if (b.screenVersion !== undefined && pm.response.code < 400) pm.collectionVariables.set('screenVersion', b.screenVersion);",
+          "  }",
+          "} catch (e) { /* not JSON: /metrics, for one */ }",
+          "",
+          "// Every error response carries a correlationId. Log it: it is",
+          "// what ties this reply to the gateway's own audit record.",
+          "if (pm.response.code >= 400) {",
+          "  try { console.log('correlationId:', pm.response.json().correlationId); } catch (e) {}",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080",
+      "type": "string",
+      "description": "The project default is 8080; this is 8090 because 8080 was taken."
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string",
+      "description": "Set by '01 Get a token'. In production, paste your own OIDC access token here."
+    },
+    {
+      "key": "sessionId",
+      "value": "",
+      "type": "string",
+      "description": "Set by session create."
+    },
+    {
+      "key": "screenVersion",
+      "value": "1",
+      "type": "string",
+      "description": "Kept current by the collection's test script. Optimistic concurrency, not a counter to admire."
+    },
+    {
+      "key": "targetId",
+      "value": "lab-mvs",
+      "type": "string",
+      "description": "From GET /capabilities. 'lab-protocol-fixture' is the fixture, which is NOT a mainframe."
+    },
+    {
+      "key": "deviceType",
+      "value": "IBM-3278-2-E",
+      "type": "string",
+      "description": "Requested. Hercules negotiates plain TN3270, so tn3270e comes back false \u2014 which is reported, not hidden."
+    },
+    {
+      "key": "clientSessionId",
+      "value": "postman-walkthrough-1",
+      "type": "string"
+    },
+    {
+      "key": "fieldRow",
+      "value": "23",
+      "type": "string"
+    },
+    {
+      "key": "fieldColumn",
+      "value": "12",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "00  Is it up",
+      "description": "Neither endpoint needs a token, and neither one touches a mainframe. A host being down is not a reason to restart the gateway, so liveness never asks it anything.",
+      "item": [
+        {
+          "name": "GET /health/live",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": "Is this process running. Nothing else.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"it says what it is\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"ok\");",
+                  "  pm.expect(b.mode).to.be.oneOf([\"standalone\", \"distributed\"]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /health/ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Can it accept work in its role. Read the `checks` object: it reports what it is MISSING rather than hiding it. Against the lab you should see `identity: development tokens (not for production)` and a non-durable session store. Returns 503 when no token could be verified at all.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 or 503, never a lie\", () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"it names the identity it would use\", () => pm.expect(b.checks.identity).to.be.a(\"string\"));",
+                  "console.log(\"readiness checks:\", JSON.stringify(b.checks, null, 2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metrics"
+              ]
+            },
+            "description": "Prometheus. Deliberately NOT in the OpenAPI document, and `tests/contract` asserts it is absent from it. Labels carry no session, user or transaction id: a metrics endpoint is usually less protected than the API, and those labels would publish identifiers through it.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"the gateway's own metrics are there\", () =>",
+                  "  pm.expect(pm.response.text()).to.include(\"mfg_sessions_active\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01  Get a token",
+      "description": "`/dev/token` is a DEVELOPMENT endpoint. It is not merely guarded: the router is NOT MOUNTED when `MFG_DEV_AUTH_ENABLED` is false, so there is no handler in production that has to remember to refuse, and it is absent from the published contract. In production you bring your own OIDC access token and put it in the `accessToken` variable yourself.",
+      "item": [
+        {
+          "name": "POST /dev/token  (saves accessToken)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dev/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dev",
+                "token"
+              ]
+            },
+            "description": "Run this first. The test script stores the token in the `accessToken` collection variable, and every other request inherits it as bearer auth.\n\nThe response carries a `warning` field saying what this token is not. Read it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"postman\",\n  \"tenant\": \"lab\",\n  \"scopes\": [\n    \"mainframe:session\",\n    \"mainframe:action\",\n    \"screen:read\",\n    \"screen:write\",\n    \"mainframe:submit\",\n    \"mainframe:admin\"\n  ],\n  \"lifetimeSeconds\": 3600\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"accessToken\", b.accessToken);",
+                  "pm.test(\"it admits what it is\", () => pm.expect(b.warning).to.include(\"development\"));",
+                  "console.log(\"scopes:\", b.scopes.join(\" \"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /dev/token  \u2014 one scope only",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dev/token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dev",
+                "token"
+              ]
+            },
+            "description": "A token with `mainframe:session` and nothing else. Does NOT overwrite `accessToken`; copy it into the variable by hand to watch per-action scope checks refuse things. Creating a session with `captureInitialScreen: true` already needs `screen:read`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"postman-reader\",\n  \"tenant\": \"lab\",\n  \"scopes\": [\n    \"mainframe:session\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "console.log(\"paste this into accessToken to test scope refusals:\", pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02  What may this caller reach",
+      "description": "Authorization answered before anything is connected to.",
+      "item": [
+        {
+          "name": "GET /v1/mainframe/capabilities",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/capabilities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "capabilities"
+              ]
+            },
+            "description": "The targets THIS caller's token is allowed to use, the actions allowed on each, and what this build supports. It requires a token and always did; the contract now says so.\n\n`targetId` values from here are what you put in a session request. By default a caller cannot name a host and port at all."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"at least one approved target\", () => pm.expect(b.targets.length).to.be.above(0));",
+                  "console.log(\"targets:\", b.targets.map(t => t.targetId).join(\", \"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03  A session on the mainframe",
+      "description": "A session is a live 3270 terminal on a real host. Create it, read it, close it. Closing it matters: a mainframe has a finite number of terminals and the lab has seven.",
+      "item": [
+        {
+          "name": "POST /v1/mainframe/sessions  (saves sessionId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions"
+              ]
+            },
+            "description": "201 with the session, the negotiated terminal and the first screen.\n\nThree things worth reading in the response:\n- `authentication`: `gatewayAuthenticated: true` and `hostAuthenticated: false`. Being connected is not being signed on, and these are never collapsed into one flag.\n- `terminal.tn3270e`: false against Hercules, which negotiates plain TN3270. You asked for the -E variant and the REQUESTED and NEGOTIATED types are reported separately.\n- `sessionId` is server-generated and opaque. It is not your `clientSessionId`, and it is not an authorization credential.\n\n`clientSessionId` is your correlation id and makes creation idempotent: send the same one twice and you get the same session, not two terminals.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{targetId}}\",\n  \"clientSessionId\": \"{{clientSessionId}}\",\n  \"terminal\": {\n    \"deviceType\": \"{{deviceType}}\"\n  },\n  \"options\": {\n    \"captureInitialScreen\": true,\n    \"connectTimeoutMs\": 15000,\n    \"idleTimeoutSeconds\": 600\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A fresh correlation id each run. Re-using one from a previous run would ask",
+                  "// the gateway to be idempotent about a session that is already closed, which",
+                  "// is not what this request is demonstrating.",
+                  "pm.collectionVariables.set(\"clientSessionId\", \"postman-\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"sessionId\", b.sessionId);",
+                  "pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "pm.test(\"READY\", () => pm.expect(b.state).to.eql(\"READY\"));",
+                  "pm.test(\"connected is not signed on\", () => {",
+                  "  pm.expect(b.authentication.gatewayAuthenticated).to.be.true;",
+                  "  pm.expect(b.authentication.hostAuthenticated).to.be.false;",
+                  "});",
+                  "pm.test(\"the negotiated device type is reported, not assumed\", () =>",
+                  "  pm.expect(b.terminal.deviceType).to.be.a(\"string\"));",
+                  "if (b.screen && b.screen.rows) {",
+                  "  console.log(\"the screen the host wrote:\\n\" + b.screen.rows.map((r, i) => String(i + 1).padStart(3) + \" |\" + r).join(\"\\n\"));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /v1/mainframe/sessions  \u2014 same clientSessionId again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions"
+              ]
+            },
+            "description": "Idempotent creation. Same `clientSessionId`, same session back \u2014 one terminal, not two. The check and the host connection are one locked step; a check outside that lock is not a check, and this used to open two connections under concurrency.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{targetId}}\",\n  \"clientSessionId\": \"{{clientSessionId}}\",\n  \"terminal\": {\n    \"deviceType\": \"{{deviceType}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"the same session, not a second terminal\", () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "  pm.expect(pm.response.json().sessionId).to.eql(pm.collectionVariables.get(\"sessionId\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /v1/mainframe/sessions/{sessionId}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            },
+            "description": "The session as the gateway sees it. If it is `LOST`, `failureReason` says why \u2014 dead worker, expired lease, host hang-up. Those used to be indistinguishable to the caller who had to react to them."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(\"state:\", b.state, \"| screenVersion:\", b.screenVersion, \"| failureReason:\", b.failureReason || \"none\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET .../screen",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/screen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "screen"
+              ]
+            },
+            "description": "The current screen: rows, geometry, cursor, keyboard state, and a `fingerprint`. `redactedRegions` counts non-display (password) fields that were masked \u2014 masking happens once, where the screen is read, so no read path can go round it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "pm.test(\"the geometry the host negotiated\", () => {",
+                  "  pm.expect(b.geometry.rows).to.be.above(0);",
+                  "  pm.expect(b.geometry.columns).to.be.above(0);",
+                  "});",
+                  "console.log(b.rows.map((r, i) => String(i + 1).padStart(3) + \" |\" + r).join(\"\\n\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET .../screen?includeFields=true",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/screen?includeFields=true&includeRendering=false",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "screen"
+              ],
+              "query": [
+                {
+                  "key": "includeFields",
+                  "value": "true"
+                },
+                {
+                  "key": "includeRendering",
+                  "value": "false"
+                }
+              ]
+            },
+            "description": "Same screen with the field list the host defined: position, length, and whether each is protected, numeric, intensified or hidden. `protected: false` is where you may type.\n\n**A fresh connection to this lab may have no input field at all.** It lands on either Hercules' welcome screen, which has none, or VTAM's logon panel, which has exactly one at row 23, column 12 \u2014 both appeared minutes apart on the same lab. `pressKey Clear` on a fresh session produces the panel, which is why folder 06 starts with it.\n\nIf this request finds an unprotected field, its test script points `fieldRow` and `fieldColumn` at it."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "const open = (b.fields || []).filter(f => !f.protected);",
+                  "console.log(\"fields:\", (b.fields || []).length, \"| unprotected:\", open.length);",
+                  "if (open.length) {",
+                  "  console.log(\"first input field:\", JSON.stringify(open[0]));",
+                  "  pm.collectionVariables.set(\"fieldRow\", open[0].row);",
+                  "  pm.collectionVariables.set(\"fieldColumn\", open[0].column);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04  Actions that only read",
+      "description": "The action name lives in exactly one place \u2014 `params.action` \u2014 and it is the discriminator for the parameter union. There is no second copy at the top level to disagree with it, and an unknown field is refused rather than ignored.",
+      "item": [
+        {
+          "name": "readScreen",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "The screen as an action, so it lands in the same action log as everything else.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"readScreen\",\n    \"includeFields\": true\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "getProperties",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "What the terminal actually is: negotiated device type, whether TN3270E was granted, geometry, alternate geometry, code page, and the terminal library's own version. Against Hercules, `tn3270e` is false.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"getProperties\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "getFields",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Just the fields you may type into.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"getFields\",\n    \"editableOnly\": true\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "pm.test(\"fields came back\", () => pm.expect(b.data.fields).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "search",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Screens are fixed-width and a match never spans a row boundary \u2014 that is a property of a 3270 buffer, not a limitation. Modes: `exact`, `caseInsensitive`, `wildcard`, `regex`.\n\nThis text is on the Hercules welcome screen and on the TK5 logon panel, so it should be found on either.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"search\",\n    \"text\": \"The MVS 3.8j\",\n    \"mode\": \"exact\",\n    \"occurrence\": \"first\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "console.log(\"found:\", b.data.found, JSON.stringify(b.data.hit || b.data.hits || {}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "search \u2014 in a region only",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "A rectangular region constrains the search. One-based, like every coordinate here.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"search\",\n    \"text\": \"MVS\",\n    \"mode\": \"caseInsensitive\",\n    \"region\": {\n      \"topRow\": 1,\n      \"leftColumn\": 1,\n      \"bottomRow\": 24,\n      \"rightColumn\": 80\n    }\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "extract \u2014 an absolute region",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Exactly one of `region`, `toEndOfLine` or `anchor` selects the source. Mixing them is a validation error rather than a precedence rule nobody remembers.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"extract\",\n    \"region\": {\n      \"row\": 1,\n      \"column\": 2,\n      \"length\": 40\n    }\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "extract \u2014 to the end of a line",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "From a position to the right-hand edge of that row.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"extract\",\n    \"toEndOfLine\": {\n      \"row\": 1,\n      \"column\": 2\n    },\n    \"trim\": true\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "extract \u2014 relative to an anchor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Find text the host wrote, then read a fixed offset from it. On a real application you anchor on a LABEL and read the value beside it, with `anchorOffsetColumns` \u2014 never on an absolute column that the next release of the application moves.\n\n`MVS 3.8j` is used here because it is on both of the two screens a fresh connection to this lab can get. A 404 `TEXT_NOT_FOUND` means the anchor is not on the current screen, which is the honest answer rather than an empty string.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"extract\",\n    \"anchor\": \"MVS 3.8j\",\n    \"anchorOffsetColumns\": 0,\n    \"anchorLength\": 20,\n    \"trim\": true\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05  Actions that wait",
+      "description": "There is no \"the screen has been quiet for N milliseconds\" predicate anywhere in this API. Stabilisation by quiet period is the classic 3270 automation bug \u2014 a host that pauses mid-write looks settled \u2014 so readiness here is always a positive assertion about something observable.\n\nThe three waiting actions make three DIFFERENT claims in `execution.applicationVerified`, and they are pinned against each other by a test because two of them once disagreed.\n\n**This folder runs before the one that submits, on purpose.** These actions only observe, and the screen a fresh session is on reliably contains `MVS 3.8j`. After a submit it does not: measured on this host, Clear from a screen VTAM has been talking to erases it and VTAM may or may not redraw the panel \u2014 so a text predicate run there would be asserting the host's mood, not the predicate.",
+      "item": [
+        {
+          "name": "waitForUnlock",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Waits for the keyboard. Measured on a real host: an unlocked keyboard does NOT mean the next screen has arrived, which is why `applicationVerified` stays null after a bare keypress instead of being inferred from a successful transmit.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"waitForUnlock\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "waitForText",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Waits for text you named. `applicationVerified: true` when it held \u2014 this returned null until a real-host test caught it disagreeing with `waitForCondition` over the same kind of condition.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"waitForText\",\n    \"text\": \"MVS 3.8j\",\n    \"mode\": \"caseInsensitive\"\n  },\n  \"timeoutMs\": 10000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "pm.test(\"it claims the verification it performed\", () =>",
+                  "  pm.expect(b.execution.applicationVerified).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "waitForScreenChange",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Waits for the host to write ANYTHING. `applicationVerified` is deliberately null: \"the host wrote something\" is an observation about the terminal, not an application state that held.\n\nExpect this one to TIME OUT if nothing is coming. That is the correct answer, and it reports `SCREEN_TIMEOUT` rather than a success.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"waitForScreenChange\",\n    \"fromScreenVersion\": \"{{screenVersion}}\"\n  },\n  \"timeoutMs\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "console.log(\"applicationVerified:\", b.execution.applicationVerified, \"(null here is correct)\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "waitForCondition \u2014 all of several",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Up to eight predicates, `all` or `any`. Kinds: `connected`, `keyboardUnlocked`, `screenChanged`, `textPresent`, `textAbsent`, `screenFingerprint`, `fieldAvailable`.\n\n`screenFingerprint` is the strong one: you assert the exact screen you measured is still there.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"waitForCondition\",\n    \"operator\": \"all\",\n    \"predicates\": [\n      {\n        \"kind\": \"connected\"\n      },\n      {\n        \"kind\": \"keyboardUnlocked\"\n      },\n      {\n        \"kind\": \"textPresent\",\n        \"text\": \"MVS 3.8j\",\n        \"mode\": \"caseInsensitive\"\n      }\n    ]\n  },\n  \"timeoutMs\": 10000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "pm.test(\"each predicate is reported, not just the verdict\", () =>",
+                  "  pm.expect(b.data.predicatesSatisfied).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06  Actions that type and submit",
+      "description": "Typing and submitting are DIFFERENT operations, and this is the one design decision to understand. `sendText` puts characters in the local buffer. Nothing reaches the mainframe until an AID key goes down the wire. A library that parses \"[enter]\" inside text you typed is a library that submits a transaction you did not mean to.",
+      "item": [
+        {
+          "name": "pressKey Clear \u2014 the anchor, run this first",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "An AID key: this one reaches the host. Run it before the rest of this folder.\n\nOn this lab Clear is the reliable anchor \u2014 from either screen a fresh connection can get, it produces VTAM's logon panel with one input field at row 23, column 12, every time. The integration suite is built on that, and without it `fillField` below has no field to fill.\n\nNote the `expectedScreenVersion`. **Every submitting key requires one**, in every configuration \u2014 see the Enter request below.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"Clear\"\n  },\n  \"timeoutMs\": 30000,\n  \"expectedScreenVersion\": \"{{screenVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "pm.test(\"it was transmitted\", () => pm.expect(b.execution.transmitted).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "setCursor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "One-based, and validated against the negotiated geometry. Row 25 on a 24-row terminal is a 400, not a wrap.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"setCursor\",\n    \"row\": 23,\n    \"column\": 12\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "sendText",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Local only. Nothing has been transmitted. Read the screen after this and you will see the characters sitting in the field \u2014 the host has not seen them.\n\nThe gateway checks the keyboard lock itself before every input, because the terminal library does not: typing into a locked terminal silently edits the local buffer and is never sent.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"sendText\",\n    \"text\": \"HELLO\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "fillField \u2014 with a fingerprint check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Fills the field containing that position. Run `GET .../screen?includeFields=true` first: its test script sets `fieldRow` and `fieldColumn` to the first unprotected field, which on the TK5 logon panel is row 23, column 12.\n\nAdd `expectedFieldFingerprint` to refuse the write if the field is not the one you measured. The fingerprint is checked BEFORE field existence, deliberately.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"fillField\",\n    \"row\": \"{{fieldRow}}\",\n    \"column\": \"{{fieldColumn}}\",\n    \"value\": \"HELLO\",\n    \"clearFirst\": true\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "clearField",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Empties the field at that position, locally.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"clearField\",\n    \"row\": \"{{fieldRow}}\",\n    \"column\": \"{{fieldColumn}}\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pressKey Enter \u2014 with expectedScreenVersion",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "**Every submitting key requires `expectedScreenVersion`, in every configuration.** Not a setting you can relax: a submitting key commits whatever is on the screen, so naming the screen you measured is the only way to know you are committing the one you believe you are. The policy's `requireExpectedScreenVersionFor` list only ADDS non-submitting actions to that rule.\n\nThat is the difference between \"press Enter\" and \"press Enter on the screen I think is there\". Two concurrent requests that both read version 4 used to both transmit; now one wins and the other is told `SCREEN_VERSION_CONFLICT`.\n\n`includeScreen: true` returns the screen the host wrote back in the same response. Note that on this host the reply to input VTAM cannot interpret is NOT deterministic: an erased screen, `INPUT NOT RECOGNIZED`, or the panel again. What is reliable is that anything you typed is gone \u2014 only the host can do that.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"Enter\"\n  },\n  \"timeoutMs\": 30000,\n  \"expectedScreenVersion\": \"{{screenVersion}}\",\n  \"includeScreen\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));",
+                  "",
+                  "if (b.screen) console.log(\"the host's reply:\\n\" + b.screen.rows.map((r, i) => String(i + 1).padStart(3) + \" |\" + r).join(\"\\n\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pressKey PF3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "The key enumeration is closed and carries NO semantics: nothing here says PF3 means \"back\". It means that in CICS and ISPF by convention, and the gateway does not encode other people's conventions. Keys: Enter, Clear, Tab, BackTab, Home, NewLine, EraseEOF, EraseInput, the four cursor keys, Attn, PA1-PA3, PF1-PF24.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"PF3\"\n  },\n  \"timeoutMs\": 30000,\n  \"expectedScreenVersion\": \"{{screenVersion}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07  The refusals, which are the point",
+      "description": "This folder is the one to run if you want to know whether the thing is trustworthy. Every request here SHOULD fail, and the test scripts pass when it does. The security claims in `SECURITY.md` are all negative claims, and `tests/security` is 48 tests of exactly this shape.",
+      "item": [
+        {
+          "name": "No token  \u2192 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/capabilities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "capabilities"
+              ]
+            },
+            "description": "Every endpoint except liveness and readiness needs a bearer token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"and it says which code\", () => pm.expect(pm.response.json().code).to.include(\"UNAUTH\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A token the gateway did not issue  \u2192 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiJhdHRhY2tlciJ9."
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/capabilities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "capabilities"
+              ]
+            },
+            "description": "An `alg=none` token, which is the classic one. The algorithm is checked BEFORE any signature work, and `none` and the HMAC families cannot even be CONFIGURED \u2014 a validator refuses them with the key-confusion reason, not a comment in a document.\n\nThe JWKS location comes from configuration and never from a claim in the token.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));",
+                  "console.log(\"code:\", pm.response.json().code);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Basic instead of Bearer  \u2192 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Basic cG9zdG1hbjpwb3N0bWFu"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/capabilities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "capabilities"
+              ]
+            },
+            "description": "Only the Bearer scheme is accepted, and the message says so.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"it names the scheme\", () => pm.expect(pm.response.json().message).to.include(\"Bearer\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A target that is not in the policy  \u2192 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions"
+              ]
+            },
+            "description": "Deny by default. A caller names a `targetId` from an approved policy document, and anything else is refused before a socket is opened.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"production-payments\",\n  \"terminal\": {\n    \"deviceType\": \"IBM-3278-2\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"403 or 404, never a connection\", () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));",
+                  "console.log(\"code:\", pm.response.json().code, \"|\", pm.response.json().message);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Naming your own host and port  \u2192 refused",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions"
+              ]
+            },
+            "description": "The raw target descriptor is off by default and a production configuration refuses to START with it on. The address here is the cloud metadata endpoint, which is blocked in EVERY mode with no override \u2014 along with link-local and multicast ranges.\n\nThis is the SSRF question, and the answer is that a caller-supplied host is untrusted input.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target\": {\n    \"host\": \"169.254.169.254\",\n    \"port\": 80,\n    \"tls\": \"plaintext\"\n  },\n  \"terminal\": {\n    \"deviceType\": \"IBM-3278-2\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"refused\", () => pm.expect(pm.response.code).to.be.oneOf([400, 403, 422]));",
+                  "console.log(\"code:\", pm.response.json().code, \"|\", pm.response.json().message);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A session that is not yours  \u2192 404, not 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/ses_someoneelsessessionidentifier",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "ses_someoneelsessessionidentifier"
+              ]
+            },
+            "description": "\"It does not exist\" and \"it is not yours\" are deliberately indistinguishable. Telling a caller that a session id is real but belongs to another tenant is itself information."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Enter with no expectedScreenVersion  \u2192 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Unconditional for a submitting key, in every configuration. The refusal is the feature: the caller has to prove which screen it measured before it may commit it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"Enter\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409\", () => pm.response.to.have.status(409));",
+                  "console.log(\"code:\", pm.response.json().code);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A stale expectedScreenVersion  \u2192 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Version 1 is the screen the session was created on. Once anything has moved, this is a conflict \u2014 re-read the screen and decide. Do not retry blindly; the screen under you changed for a reason.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"Enter\"\n  },\n  \"timeoutMs\": 30000,\n  \"expectedScreenVersion\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"409 once the screen has moved\", () => pm.expect(pm.response.code).to.be.oneOf([409, 200]));",
+                  "if (pm.response.code === 409) console.log(\"code:\", pm.response.json().code);",
+                  "else console.log(\"version 1 was still current; press Clear and run this again\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "An extra field at the top level  \u2192 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "`action` and `key` belong in `params` and nowhere else. A second copy at the top level could disagree with it, so the model forbids extra fields and the caller is TOLD rather than having them silently ignored. This is a real mistake that a permissive model would have hidden.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"pressKey\",\n  \"key\": \"Clear\",\n  \"params\": {\n    \"action\": \"pressKey\",\n    \"key\": \"Clear\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"400 or 422\", () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "console.log(pm.response.json().detail || pm.response.json().message);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "A coordinate off the screen  \u2192 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Coordinates are one-based and validated against the geometry the host actually negotiated \u2014 not against a constant. Row 99 on a 24-row terminal does not wrap.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"setCursor\",\n    \"row\": 99,\n    \"column\": 1\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"refused\", () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08  The terminal itself",
+      "description": "Run these last; `disconnect` ends the host connection without closing the session resource.",
+      "item": [
+        {
+          "name": "resetTerminal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Clears the local keyboard-lock state. It does not reset the host.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"resetTerminal\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "disconnect",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}/actions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}",
+                "actions"
+              ]
+            },
+            "description": "Drops the host connection. The session resource remains, so you can still read its final state; `DELETE` is what releases it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"params\": {\n    \"action\": \"disconnect\"\n  },\n  \"timeoutMs\": 30000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "if (b.screenVersion !== undefined) pm.collectionVariables.set(\"screenVersion\", b.screenVersion);",
+                  "console.log(b.action, \"->\", b.execution.outcome, \"in\", b.execution.durationMs + \"ms\", \"| data:\", JSON.stringify(b.data));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "09  Close it",
+      "description": "Last, and not optional. A session is a real terminal on a real host; the lab has seven of them. An abandoned one is held until the idle sweep reclaims it.",
+      "item": [
+        {
+          "name": "DELETE /v1/mainframe/sessions/{sessionId}",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            },
+            "description": "Closes the session and hands the terminal back."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"CLOSED\", () => pm.expect(pm.response.json().state).to.eql(\"CLOSED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET the closed session",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/mainframe/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "mainframe",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            },
+            "description": "It is still readable after closing, so you can see how it ended. The record is not deleted out from under you."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));",
+                  "console.log(\"final state:\", pm.response.json().state);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

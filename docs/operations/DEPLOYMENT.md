@@ -234,6 +234,22 @@ needs a name to verify, and a certificate a trusted CA issued for that exact
 name is a stronger control than pinning an address with no identity check at
 all. `ConnectionSpec`'s docstring argues it in full.
 
+**A creation that hangs blocks its correlation id for the life of the
+process.** Measured, 2026-12-06, and not fixed. `create` holds a per-tenant,
+per-`clientSessionId` lock across "look for an existing session, then make
+one", which is what stops two concurrent requests opening two terminals for
+one logical request. The lock has no timeout, and a creation can outlast its
+own `connectTimeoutMs`: with the lab's terminals exhausted, Hercules accepted
+the TCP connection and negotiated telnet but never assigned a device, and one
+create sat there indefinitely. Every later request with that same
+`clientSessionId` then blocked on the lock with no reply and no error — a
+fresh id answered in 0.4 s while the stale one was still waiting at 70 s.
+
+Until it is fixed: a client that sees a creation time out should not retry
+with the same `clientSessionId`, and restarting the gateway is what clears it.
+A `-1`/timeout against session creation in `make postman-check` is this, not
+the mainframe.
+
 **Idle timeout is not a host timeout.** The gateway reclaims an idle session
 after `MFG_IDLE_TIMEOUT_MS`. Whatever the mainframe does with its own idle
 terminals is the mainframe's business, and a host that drops a session first
@@ -257,6 +273,7 @@ go.
 | Every session 403 `TARGET_ADDRESS_BLOCKED` | the name resolved outside `allowedNetworks`. The message names the address |
 | Session 502 `TLS_HANDSHAKE_FAILED` | the certificate or the hostname did not verify. `retrySafe: false`, and the message carries the OpenSSL reason — `Hostname mismatch…` or `unable to get local issuer certificate` |
 | Session 504 `CONNECT_TIMEOUT` with `ConnectionRefusedError ('::1', ...)` | address family. See known limitations |
+| **Session creation hangs** with no response at all | a `clientSessionId` whose earlier creation never completed. See known limitations: the per-correlation-id lock has no timeout. Use a new id |
 | Actions 409 `SCREEN_VERSION_CONFLICT` | the screen moved under the caller. Re-read and decide; do not retry blindly |
 | Actions 409 on every `pressKey` | the target requires `expectedScreenVersion` for that key. Supply one |
 | `UNKNOWN_OUTCOME` | see above. Never retried automatically |
