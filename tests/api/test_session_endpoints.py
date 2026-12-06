@@ -168,6 +168,42 @@ def test_application_verified_is_null_unless_a_condition_was_evaluated(gateway) 
     assert checked.json()["execution"]["applicationVerified"] is True
 
 
+def test_the_three_waiting_actions_make_three_different_claims(gateway) -> None:
+    """Which of them may say an application condition held, and which may not.
+
+    `waitForText` is `waitForCondition` with one text predicate, so it makes
+    the same claim. `waitForScreenChange` does not: "the host wrote something"
+    is an observation about the terminal, and a caller that has not said what
+    it expects has had nothing verified on its behalf. These three were
+    briefly inconsistent -- the first reported null while its one-predicate
+    equivalent reported true -- so the distinction is pinned here.
+    """
+    token = token_for(gateway)
+    session_id = create_session(gateway, token).json()["sessionId"]
+
+    press(gateway, token, session_id, "Enter")
+
+    found = do_action(
+        gateway,
+        token,
+        session_id,
+        {"action": "waitForText", "text": "ECHO"},
+        timeoutMs=5_000,
+    )
+    assert found.status_code == 200, found.text
+    assert found.json()["execution"]["applicationVerified"] is True
+
+    changed = do_action(
+        gateway,
+        token,
+        session_id,
+        {"action": "waitForScreenChange", "fromScreenVersion": 1},
+        timeoutMs=5_000,
+    )
+    assert changed.status_code == 200, changed.text
+    assert "applicationVerified" not in changed.json()["execution"]
+
+
 def test_stale_screen_version_is_a_conflict(gateway) -> None:
     token = token_for(gateway)
     session_id = create_session(gateway, token).json()["sessionId"]

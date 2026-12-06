@@ -108,6 +108,12 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+# A bare `pytest` must not try to reach a mainframe. tests/integration fails
+# rather than skips when no host answers -- deliberately, so that a run asked
+# for it cannot quietly pass against nothing -- which makes it the one suite
+# that has to be opted into. `scripts/lab/integration.sh` passes `-m
+# integration` on the command line, which overrides this.
+addopts = ["-m", "not integration"]
 asyncio_mode = "auto"
 timeout = 120
 markers = [

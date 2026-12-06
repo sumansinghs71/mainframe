@@ -1,0 +1,40 @@
+# The integration lab, for people who would rather read a compose file than a
+# shell script. `scripts/lab/hercules.sh` does exactly this with `docker run`,
+# and is what `make lab-up` calls; the two are kept in step deliberately, and
+# every setting below is here because leaving it out broke something.
+#
+# This file names no image. There is none to name: see README.md -- this
+# repository ships no operating-system image and will not redistribute one.
+# Supply your own, by digest:
+#
+#     export MFG_LAB_HERCULES_IMAGE=<registry>/<repo>:<tag>@sha256:<digest>
+#     docker compose -f lab/hercules/compose.yaml up -d
+#
+# or just use `make lab-up`, which also waits for TN3270 and says what is
+# wrong when nothing comes up.
+
+services:
+  mainframe:
+    image: ${MFG_LAB_HERCULES_IMAGE:?set MFG_LAB_HERCULES_IMAGE to an MVS 3.8J image you supply}
+    container_name: mainframe-lab-hercules
+
+    # Not optional, either of them. The TK5 entrypoint starts Hercules with
+    # its console attached to the terminal; with no tty it exits immediately
+    # and the container dies before IPL, leaving a port that never opens and
+    # no error that mentions a tty.
+    stdin_open: true
+    tty: true
+
+    # What the distribution's own compose file asks for. Hercules raises the
+    # priority of its CPU threads.
+    cap_add:
+      - SYS_NICE
+
+    # Loopback only. A mainframe emulator with a 1981 operating system and
+    # well-known default passwords does not belong on a network interface,
+    # and the gateway's destination policy for this target allows 127.0.0.0/8
+    # and nothing else.
+    ports:
+      - "127.0.0.1:3270:3270"
+
+    restart: "no"

@@ -19,8 +19,9 @@ point:
 | **tested** | automated tests exercised it against a real socket or a real process |
 | **verified** | it ran against a real host operating system over TN3270 |
 
-Nothing in this repository is at **verified**. A real mainframe has never been
-reached: see [Integration testing](#integration-testing-and-why-it-is-not-done-here).
+The terminal path reached **verified** on 2026-12-06, against MVS 3.8J running
+under Hercules: see [Integration testing](#integration-testing-against-a-real-host).
+Much of the rest has not, and the table below says which is which.
 `make verify` writes that judgement to `verification-report.json` in a form a
 CI job can read, and it will not report a stage that did not run as a pass.
 
@@ -32,13 +33,18 @@ Taken from `verification-report.json`, written by `make verify` on this
 machine:
 
 ```
-passed=10 failed=0 notExecuted=1
+passed=11 failed=0 notExecuted=0
   gate phase1_foundation: MET
-  gate phase2_real_terminal_execution: NOT MET
+  gate phase2_real_terminal_execution: MET
   gate phase3_security: MET
   gate phase4_reliability_and_state: MET
-highest claim supported: tested (no real host has been reached; see the integration stage)
+highest claim supported: verified
 ```
+
+That run had the Hercules lab up. Without it the integration stage reports
+`not_executed`, the second gate goes back to NOT MET, and the highest
+supported claim drops to `tested` — which is what a clone of this repository
+will see, because it ships no mainframe image.
 
 | Area | Level | Evidence |
 |---|---|---|
@@ -47,7 +53,8 @@ highest claim supported: tested (no real host has been reached; see the integrat
 | Token verification, SSRF, DNS rebinding, destination policy | **tested** | `tests/security` — 42 tests, all negative cases |
 | Killed workers, expired leases, fencing, unknown outcomes | **tested** | `tests/resilience` — 12 tests that `SIGKILL` real processes |
 | Serial execution per session, independent sessions | **tested** | `tests/concurrency` — 7 tests, including two concurrent `Enter`s against one screen |
-| A real host operating system | **not executed** | no Hercules/MVS environment has ever run here; `make test-integration` exits 3 |
+| A real host operating system | **verified** | `tests/integration` — 21 tests against MVS 3.8J on Hercules, run five times. `docs/testing/VERIFICATION.md` |
+| An application logon (TSO), TN3270E or a password field **on a host** | **not executed** | the suite takes no credentials; this host offers no TN3270E and no screen it reaches has a non-display field |
 | TLS to a host | **written** | the lab is plaintext loopback; no TLS handshake has been performed |
 | Mode B (PostgreSQL, distributed ownership) | **written** | modelled in the lifecycle and the registry; no store implementation |
 | Python and Java SDKs, MCP integration | **not started** | |
@@ -535,7 +542,7 @@ screen version and an expiry).
 
 ---
 
-## Integration testing, and why it is not done here
+## Integration testing, against a real host
 
 Mock-only testing is not acceptable evidence that this gateway talks to a
 mainframe, and this repository does not pretend otherwise.
@@ -551,23 +558,36 @@ attribute constants against the terminal library's, so the fixture cannot
 agree with the adapter by sharing a mistake.
 
 It is **not** a mainframe, and no amount of it adds up to integration
-evidence. `lab/hercules` is the real environment — Hercules with MVS 3.8J/TK5
-— and it has never run here:
+evidence. `lab/hercules` is the real environment — Hercules with MVS 3.8J —
+and **it has now run**: 21 tests in `tests/integration`, five times, against
+`praths/mvs-tk5@sha256:acd4520…` on loopback. The host reports itself as
+`MVS 3.8j Level 8505` on Hercules `4.8.0.11457-SDL-DEV`.
+`docs/testing/VERIFICATION.md` is the record: the digest, the console
+messages, the captured run, and the seven things the real host taught us.
 
-- `MFG_LAB_HERCULES_IMAGE` is unset, and this repository ships no OS image and
-  will not redistribute one.
-- This machine is arm64 (Apple silicon) and published TK5 images are amd64, so
-  emulation would be needed.
-- `tests/integration` is therefore not written yet.
+What a pass there means, precisely: a negotiated TN3270 session; a screen a
+mainframe wrote with the fields it defined; an AID transmitted, the keyboard
+locking and unlocking, and the host **erasing a field this gateway had typed
+into**, which only the host can do; search, extraction, readiness predicates
+and typed timeouts against real host text; a stale screen version refused on a
+real screen; and two concurrent sessions on two devices the host itself names.
 
-`make test-integration` probes port 3270, finds nothing, prints
+What it does not mean, and is not described as meaning anywhere: no
+application logon (the suite takes no credentials and `hostAuthenticated`
+stays false), no TN3270E (this host does not offer it, and the gateway
+correctly reports `tn3270e: false` when asked for it), no non-display field on
+a host, no TLS, and nothing at all about modern z/OS — MVS 3.8J is a 1981
+system.
+
+A clone of this repository will see that stage as **not executed**, because it
+ships no mainframe image and will not redistribute one. Set
+`MFG_LAB_HERCULES_IMAGE` and run `make lab-up`; `lab/hercules/README.md` has
+the details and the two container settings that are easy to get wrong.
+Otherwise `make test-integration` probes port 3270, finds nothing, prints
 `INTEGRATION STAGE: NOT EXECUTED` and exits **3** — distinct from a pass (0)
 and a failure (1) — and `make verify` records it as `not_executed` and marks
 `phase2_real_terminal_execution` as **NOT MET**. There is no flag that turns
 that into a pass.
-
-A historical MVS 3.8J result would not be proof of modern z/OS compatibility
-either, and will not be described as such.
 
 ---
 
@@ -633,7 +653,9 @@ binding a port, naming every problem.
 | `TEXT_NOT_FOUND` / `SCREEN_TIMEOUT` | the text never appeared. Screens are fixed-width and right-trimmed on output; a match never spans a row boundary |
 | `ACTION_TIMEOUT` with `transmitted: true` | reported as `UNKNOWN_OUTCOME`, not a failure. Establish what the host did before resubmitting; the gateway will not retry it |
 | `WORKER_TERMINATED` | the worker died mid-action. If the action could transmit, the outcome is unknown and the session needs reconciling |
-| `exec format error` from Docker | architecture mismatch: published TK5 images are amd64. See `lab/hercules/README.md` |
+| `exec format error` from Docker | the image's architecture does not match the machine's. `make lab-up` prints both; images for either exist, so check rather than assume |
+| The lab container exits seconds after `docker run` | it needs a tty: the TK5 entrypoint puts the Hercules console on it. `make lab-up` and `lab/hercules/compose.yaml` both pass one |
+| `tests/integration` fails saying a device was left inside an application | a VTAM `LOGON` was issued on that terminal and no 3270 client can take it back. `make lab-down && make lab-up` |
 
 ---
 

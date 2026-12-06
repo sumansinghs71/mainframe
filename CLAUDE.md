@@ -124,17 +124,32 @@ exist, and they are not substitutes for each other:
    real telnet negotiation and a real 3270 datastream over a real socket. It
    proves the adapter and the protocol handling. It is **not** a mainframe and
    never counts as integration evidence.
-2. **`lab/hercules`** — Hercules running MVS 3.8J / TK5. This is the
-   integration environment. It needs:
-   * Docker, with enough memory for an emulated S/370.
+2. **`lab/hercules`** — Hercules running MVS 3.8J. This is the integration
+   environment, and it has now produced evidence: see
+   `docs/testing/VERIFICATION.md`. It needs:
+   * Docker, with enough memory for an emulated S/370, and a **tty**: the
+     TK5 entrypoint puts the Hercules console on it, and without one the
+     container exits before IPL with nothing in its output about a terminal.
+     `make lab-up` and `lab/hercules/compose.yaml` both pass one.
    * A TK5 image the operator has obtained themselves. **This repository
-     redistributes no operating-system image.** See
-     `docs/testing/HERCULES_LAB.md` for provenance and the exact version.
-   * On Apple Silicon, an `amd64` image runs under emulation. If that is not
-     available, `make lab-up` says so and stops.
+     redistributes no operating-system image, and ships no Dockerfile that
+     builds one.** See `lab/hercules/README.md` for provenance, the digest
+     this project's evidence came from, and the two settings that matter.
+   * Whatever architecture that image is. Published images exist for both;
+     the one used here is **arm64** and runs natively on Apple Silicon.
+     `make lab-up` reads the architecture out of the pulled image and reports
+     the real pair rather than guessing from `uname`.
 
 `make test-integration` refuses to run against anything but a real host, and
-reports `not executed` when the lab is absent.
+reports `not executed` when the lab is absent. It *fails* rather than skips
+when a host was expected and is not there, which is why a bare `pytest`
+deselects the `integration` marker.
+
+The lab has seven VTAM 3270 devices, `00C0`–`00C6`, and one way to spoil
+them: a device handed to an application by a VTAM `LOGON` keeps that session
+across disconnects, and no 3270 client can take it back — Clear included. The
+suite therefore never logs on, and `make lab-down && make lab-up` is the
+reset.
 
 ---
 
@@ -149,11 +164,20 @@ make test-api           # FastAPI TestClient
 make test-contract      # the OpenAPI document matches the app
 make test-protocol      # the adapter against lab/protocol-server, real sockets
 make test-security      # the mandatory negative tests
+
+export MFG_LAB_HERCULES_IMAGE=<registry>/<repo>@sha256:<digest>
 make lab-up             # Hercules/MVS; fails loudly if it cannot
 make lab-health
 make lab-smoke
-make test-integration   # real host only
+make test-integration   # real host only; exits 3 if no host answers
 make lab-down
+```
+
+The port is not the system. `make lab-up` waits for TN3270, which answers
+while MVS is still IPLing; VTAM is ready when the console says so:
+
+```bash
+docker logs mainframe-lab-hercules | grep -E 'IST020I|IKT005I'
 ```
 
 ---
@@ -182,3 +206,10 @@ by reasoning about it.
 | The camelCase alias generator turned `tn3270e` into `tn3270E` | A public field name nobody chose, in a published contract, which cannot be fixed later without breaking every client that read it. Pinned with an explicit alias and asserted in `tests/contract` |
 | `/v1/mainframe/capabilities` documented no 401 or 403 | It requires a token and always did; the contract did not say so, so a generated client would not know. The responses map is now shared, in `api/errors.py`, rather than retyped per router |
 | Authentication was an `Authorization` header *parameter* in the OpenAPI document | No `securitySchemes` entry, so a generated SDK models a string the caller assembles by hand and the contract never says what goes in it. Now an `HTTPBearer` scheme, asserted on every non-health operation |
+| `waitForText` reported `applicationVerified: null` where `waitForCondition` with one text predicate reported `true` | The same evaluation of the same kind of caller-supplied condition, answered two different ways, against `ExecutionResult`'s own documented contract — "null unless an application-level condition was actually evaluated". Every unit test passed, because each action was asserted on alone. Found in the first minute of writing a real-host test. All three waiting actions are now pinned in `tests/api`, including that `waitForScreenChange` deliberately claims nothing: "the host wrote something" is an observation about the terminal, not an application state that held |
+| `make lab-up` could never have started the lab | `docker run` without `-i -t`. The TK5 entrypoint starts Hercules with its console on the terminal, so with no tty the container exits immediately and dies before IPL: a port that never opens, and no error anywhere mentioning a terminal. The script had been written, reviewed and committed without once being run against a real image |
+| Four places said published MVS images are `amd64` and warned about emulation on Apple Silicon | The image this project's evidence came from is **arm64** and runs natively. The claim was in `lab/hercules/README.md`, the README's troubleshooting table, this file, and the startup script's own output — where it would have sent somebody hunting an emulation problem that does not exist. `make lab-up` now reads the architecture out of the pulled image and prints the real pair |
+| `lab/hercules/README.md` offered `docker build -t mainframe-lab/tk5:local lab/hercules` | There was no Dockerfile, and `README.md` claimed the repository ships a compose file that did not exist either. Both were instructions to run things that were not there. The compose file now exists and `docker compose config` is run against it; the build option is gone, because writing it would mean shipping a build nobody here could test |
+| A real host does not hand out a fixed starting screen | Four integration tests asserted the screen a connection was given. A new connection gets Hercules' welcome screen, or VTAM's logon panel once VTAM has acquired the terminal, and both appeared minutes apart on the same lab. The replies to a keypress and to submitted field data are not deterministic either: an erased screen, `INPUT NOT RECOGNIZED`, and the panel again, seconds apart on one device. The suite now establishes a screen with Clear and asserts structural facts — the typed value is *gone*, which only the host can do — rather than host prose |
+| A test asserting the screen version does not move across two Clears passed alone and failed in the suite | The logon panel carries the host's clock, so "the host sent the same screen again" is true only within a second. The invariant did not exist; it was deleted rather than retried |
+| `docs/testing/HERCULES_LAB.md`, referenced here for the lab's provenance | Never written. The file is `lab/hercules/README.md` |

@@ -13,8 +13,9 @@ Four claim levels, and they are not interchangeable:
 - **verified** — it ran against a real host operating system over TN3270.
 
 `verification-report.json`, written by `make verify`, is the machine-readable
-form of this table. Last run on this machine: 10 stages passed, 0 failed,
-1 not executed.
+form of this table. Last run on this machine, with the lab up: **11 stages
+passed, 0 failed, 0 not executed**, and all four release gates MET.
+`docs/testing/VERIFICATION.md` records what that run was executed against.
 
 ---
 
@@ -61,7 +62,14 @@ form of this table. Last run on this machine: 10 stages passed, 0 failed,
 | Destination policy: omitted restriction is an error | **tested** | `tests/security` | |
 | OpenAPI 3.1 contract matches the application | **tested** | `tests/contract` | `make openapi` + clean `git diff` |
 | Bearer security scheme declared in the contract | **tested** | `tests/contract` | Not an `Authorization` header parameter |
-| **A real host operating system over TN3270** | **not executed** | `tests/integration` (not written) | See below |
+| **A real host operating system over TN3270** | **verified** | `tests/integration` | MVS 3.8J under Hercules, 21 tests. See below |
+| Plain TN3270 negotiation against a host | **verified** | `tests/integration` | And TN3270E correctly reported as *not* granted |
+| A screen a mainframe wrote, with the fields it defined | **verified** | `tests/integration` | Geometry, cursor, fingerprint, and the device number the host names |
+| An AID transmitted to a host, and the host's reply observed | **verified** | `tests/integration` | The host erases a field this gateway typed into |
+| Search and extraction against real host text | **verified** | `tests/integration` | |
+| Readiness predicates and typed timeouts against a host | **verified** | `tests/integration` | A real deadline, and `SCREEN_TIMEOUT` rather than a success |
+| Screen version as concurrency control against a host | **verified** | `tests/integration` | A stale version is a 409 on a real screen |
+| Independent concurrent sessions on a host | **verified** | `tests/integration` | Two sessions, two devices, both named by the host |
 | TLS to a host | **written** | — | No TLS handshake has ever been performed |
 | Mode B: PostgreSQL metadata, distributed ownership | **written** | — | Modelled in the registry and lifecycle; no store |
 | Human approval workflow | **written** | `tests/security` covers the binding | `ApprovalGrant.covers` is tested; there is no UI |
@@ -73,32 +81,44 @@ form of this table. Last run on this machine: 10 stages passed, 0 failed,
 
 ## The integration gate
 
-`phase2_real_terminal_execution` is **NOT MET**.
+`phase2_real_terminal_execution` is **MET**, as of 2026-12-06.
 
-No Hercules/MVS environment has ever run against this code. Specifically:
+21 tests in `tests/integration` ran against MVS 3.8J on Hercules, reached over
+TN3270 on loopback. `docs/testing/VERIFICATION.md` has the image digest, the
+host's own version strings, the console messages, the captured run, and the
+seven things the real host taught us that no fixture could.
 
-- `MFG_LAB_HERCULES_IMAGE` is unset. This repository ships no operating-system
-  image and will not redistribute one.
-- The development machine is arm64 (Apple silicon); published MVS 3.8J/TK5
-  images are amd64, so emulation is required.
-- `tests/integration` is therefore empty.
+What that does **not** cover, listed here as well as there because this table
+is where people look for the limit of a claim:
 
-`make test-integration` probes 127.0.0.1:3270, finds nothing, prints
-`INTEGRATION STAGE: NOT EXECUTED` and exits 3 — distinct from a pass (0) and a
-failure (1). `make verify` records it as `not_executed`. Nothing substitutes
-for the mainframe, and no flag makes a missing one look present.
+| Still not covered | Claim level |
+|---|---|
+| An application logon (TSO). The suite takes no credentials and never signs on | **not executed** |
+| TN3270E against a host. This host does not offer it | **tested** — fixture only |
+| A non-display (password) field on a host. No screen reached has one | **tested** — fixture only |
+| TLS to a host. No handshake has ever been performed by this code | **written** |
+| An idle-timeout expiry against a host | **tested** — fixture only |
+| Modern z/OS. MVS 3.8J is a 1981 system | **not executed** |
+| Throughput, latency, more than three concurrent sessions | **not measured** |
+
+When the lab is absent, `make test-integration` probes 127.0.0.1:3270, finds
+nothing, prints `INTEGRATION STAGE: NOT EXECUTED` and exits 3 — distinct from
+a pass (0) and a failure (1). `make verify` records it as `not_executed` and
+drops `highestClaimSupported` back to `tested`. Nothing substitutes for the
+mainframe, and no flag makes a missing one look present; when a host was
+expected and is not there, the suite fails rather than skips.
 
 `lab/protocol-server` is a real TN3270E server and the adapter is tested
 against it over a real socket. That is evidence about the protocol
 implementation. It is not evidence about a host operating system, and this
-document will not list it as such.
-
-A pass against MVS 3.8J would also not be evidence of modern z/OS
-compatibility.
+document does not list it as such.
 
 ---
 
-## What `tests/integration` must cover when the lab exists
+## What `tests/integration` covers
+
+The checklist the gate required. Every line now has a test, except the two
+marked otherwise -- marked rather than quietly dropped.
 
 In order, because each depends on the last:
 
@@ -108,10 +128,19 @@ In order, because each depends on the last:
    put it.
 4. Typing into an input field, then Enter; the host's new screen observed.
 5. Keyboard lock during the submission and unlock after it.
-6. PF-key navigation, and a return to the first screen.
+6. PF-key navigation, and a return to the first screen. **Not covered
+   against the host**: the screens reachable without logging on define no PF
+   keys, and there is no first screen to return to -- see finding 1 in
+   `VERIFICATION.md`. Covered against the fixture instead.
 7. Search and coordinate extraction against real host text.
-8. A readiness predicate on an expected screen, with a real deadline.
+8. A readiness predicate on an expected screen with a real deadline, and a
+   real timeout that reports `SCREEN_TIMEOUT` rather than a success.
 9. Session close, and the host connection actually closing.
-10. Repeated creation on the same target, and two concurrent sessions.
+10. Repeated creation on the same target, and two concurrent sessions on
+    devices the host itself names.
 11. A long-running session past the idle timeout, confirming the sweep.
+    **Not covered against the host**: the idle timeout is ten minutes and the
+    suite runs in thirteen seconds. Covered in `tests/resilience`.
 12. A result that distinguishes itself in the report from a fixture pass.
+    `make verify` records the integration stage separately and sets
+    `highestClaimSupported` to `verified` only when that stage passed.

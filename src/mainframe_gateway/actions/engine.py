@@ -351,7 +351,10 @@ class ActionEngine:
                     deadline=deadline,
                     require_all=True,
                 )
-                return {"found": True, "predicatesSatisfied": satisfied}, None, False
+                # An application-level condition the caller supplied, evaluated
+                # and held: the same claim waitForCondition makes with one
+                # text predicate, which is what this is.
+                return {"found": True, "predicatesSatisfied": satisfied}, True, False
 
             case WaitForScreenChangeParams():
                 base = (
@@ -364,6 +367,10 @@ class ActionEngine:
                     deadline=deadline,
                     require_all=True,
                 )
+                # Deliberately None, unlike the two neighbours: "the host wrote
+                # something" is an observation about the terminal, not an
+                # assertion about the application's state that held. A caller
+                # who wants the stronger claim says what it expects to see.
                 return {"predicatesSatisfied": satisfied}, None, False
 
             case WaitForConditionParams():
@@ -376,8 +383,7 @@ class ActionEngine:
                     deadline=deadline,
                     require_all=params.operator is ConditionOperator.ALL,
                 )
-                # This is the one place application_verified becomes True: an
-                # explicit application condition was evaluated and held.
+                # An explicit application condition was evaluated and held.
                 return {"predicatesSatisfied": satisfied}, True, False
 
             case DisconnectParams():
